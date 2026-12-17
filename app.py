@@ -208282,3 +208282,232 @@ _interface6_expansion_base = interface6
 def interface6():
     _interface6_expansion_base()
     _minepet_content_expansion()
+
+
+# ================================================================
+# MINEPET STUDIO 22 — PESQUISA, NARRATIVA E DIREÇÃO VISUAL
+# Mantém o motor existente e acrescenta um fluxo de pré-produção.
+# ================================================================
+
+def _minepet_research_topic(topic, language="pt"):
+    """Pesquisa páginas da Wikipédia via API pública; retorna dados e URLs.
+    A pesquisa é uma primeira camada de contexto, não substitui checagem editorial.
+    """
+    import urllib.request
+    import urllib.parse
+    import json as _json
+
+    topic = (topic or "").strip()
+    if len(topic) < 3:
+        raise ValueError("Digite um tema com pelo menos 3 caracteres.")
+    params = urllib.parse.urlencode({
+        "action": "query", "format": "json", "list": "search",
+        "srsearch": topic, "srlimit": 5, "utf8": 1
+    })
+    api = f"https://{language}.wikipedia.org/w/api.php?{params}"
+    request = urllib.request.Request(api, headers={"User-Agent": "MinepetAIStudio/22.0 (educational video research)"})
+    with urllib.request.urlopen(request, timeout=18) as response:
+        payload = _json.loads(response.read().decode("utf-8"))
+    results = payload.get("query", {}).get("search", [])
+    if not results:
+        return {"topic": topic, "items": [], "notice": "Nenhum resultado encontrado. Tente outro termo."}
+    items = []
+    for result in results[:5]:
+        title = result.get("title", "")
+        summary_url = "https://pt.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title.replace(" ", "_"))
+        try:
+            req = urllib.request.Request(summary_url, headers={"User-Agent": "MinepetAIStudio/22.0"})
+            with urllib.request.urlopen(req, timeout=15) as response:
+                summary = _json.loads(response.read().decode("utf-8"))
+            extract = summary.get("extract", "")
+            page_url = summary.get("content_urls", {}).get("desktop", {}).get("page", "")
+            if extract:
+                items.append({"title": title, "extract": extract, "url": page_url or summary_url})
+        except Exception:
+            continue
+    return {"topic": topic, "items": items, "notice": "Resultados iniciais da Wikipédia. Confirme fatos importantes em fontes independentes."}
+
+
+def _minepet_build_research_script(research, format_name, duration, tone):
+    """Transforma resumos pesquisados em narração original estruturada.
+    Não inventa detalhes específicos além do material retornado.
+    """
+    items = research.get("items", [])
+    topic = research.get("topic", "o tema escolhido")
+    if not items:
+        return f"# {topic}\n\nNão encontrei material suficiente para montar uma narração factual. Tente outro termo ou faça uma pesquisa complementar."
+    facts = [x["extract"].strip() for x in items[:4] if x.get("extract")]
+    minutes = max(1, int(duration))
+    target_words = minutes * (125 if format_name == "YouTube horizontal" else 145)
+    intro = (
+        f"Você já parou para pensar no que existe por trás de {topic}? "
+        "Hoje vamos entender esse assunto, separar o que é conhecido do que ainda gera dúvidas "
+        "e descobrir por que ele chama tanta atenção."
+    )
+    sections = []
+    for index, fact in enumerate(facts, 1):
+        clean = fact.replace("\n", " ").strip()
+        sections.append(f"**Parte {index} — O que sabemos:** {clean}")
+    ending = (
+        f"Agora você conhece alguns dos principais pontos sobre {topic}. "
+        "A melhor maneira de entender esse assunto é comparar as evidências, observar o contexto "
+        "e continuar investigando. E você, qual parte achou mais interessante?"
+    )
+    script = f"# Roteiro narrado: {topic}\n\n**Formato:** {format_name} · **Duração-alvo:** {minutes} min · **Tom:** {tone}\n\n"
+    script += "## Abertura\n" + intro + "\n\n"
+    script += "## Desenvolvimento\n\n" + "\n\n".join(sections) + "\n\n"
+    script += "## Encerramento\n" + ending + "\n\n"
+    script += "## Nota editorial\nEste roteiro foi organizado a partir dos resumos listados nas fontes. Antes de publicar, confira datas, números e afirmações importantes em fontes independentes. O texto pode precisar de expansão para atingir a duração-alvo."
+    return script
+
+
+def _minepet_make_storyboard(topic, script, visual_style, aspect):
+    """Cria planos visuais editáveis a partir dos blocos do roteiro."""
+    paragraphs = [p.strip() for p in script.split("\n\n") if p.strip() and not p.startswith("#") and not p.startswith("**Formato") and not p.startswith("**Nota")]
+    shots = []
+    for i, paragraph in enumerate(paragraphs[:12], 1):
+        short = paragraph.replace("**", "")
+        short = short[:260]
+        if i == 1:
+            camera = "plano geral de abertura com movimento lento de aproximação"
+        elif i % 3 == 0:
+            camera = "close cinematográfico em objeto ou expressão importante"
+        elif i % 2 == 0:
+            camera = "plano médio com movimento lateral suave"
+        else:
+            camera = "plano de contexto com profundidade e camadas"
+        if visual_style == "Curiosidades — animação explicativa":
+            art = "animação 2D explicativa, formas claras, objetos ilustrativos e cores vivas"
+        elif visual_style == "TikTok — cartoon expressivo":
+            art = "cartoon 3D estilizado, personagens expressivos, cores vibrantes e ritmo ágil"
+        else:
+            art = "animação cinematográfica detalhada, iluminação volumétrica e ambientes com profundidade"
+        shots.append({
+            "scene": i, "narration": short, "camera": camera,
+            "visual_direction": f"{art}; {camera}; proporção {aspect}; assunto visual relacionado a {topic}.",
+            "duration": 5 if i == 1 else 7
+        })
+    return shots
+
+
+def _minepet_studio22():
+    import streamlit as st
+    import html as _html
+
+    st.markdown("""
+    <style>
+    .minepet-hero{padding:25px 28px;border-radius:22px;background:linear-gradient(115deg,#21104f 0%,#4930a8 38%,#087f91 100%);color:white;margin:8px 0 20px 0}
+    .minepet-hero h2{color:white!important;margin:0;font-size:2rem}
+    .minepet-hero p{color:#e8e4ff!important;margin:7px 0 0 0}
+    div[data-testid="stTabs"] button{border-radius:12px 12px 0 0;font-weight:700}
+    div[data-testid="stMetric"]{background:linear-gradient(135deg,rgba(112,76,220,.12),rgba(0,190,190,.10));padding:12px;border-radius:14px;border:1px solid rgba(130,110,220,.22)}
+    .minepet-chip{display:inline-block;padding:5px 10px;border-radius:999px;background:#e9e2ff;color:#43228a;font-size:12px;font-weight:700;margin:3px}
+    </style>
+    <div class="minepet-hero">
+      <h2>✦ MINEPET CREATIVE STUDIO 22</h2>
+      <p>Da pesquisa ao roteiro, do roteiro ao storyboard. Seu estúdio de criação em um só lugar.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.subheader("Escolha o formato de produção")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.markdown("### 📚 Curiosidades")
+        st.caption("Animação explicativa · vertical ou horizontal")
+    with c2:
+        st.markdown("### 🎬 Histórias")
+        st.caption("Narrativa cinematográfica · vertical ou horizontal")
+    with c3:
+        st.markdown("### 📱 TikTok")
+        st.caption("Cartoon expressivo · vertical 9:16")
+
+    area = st.radio("Área de criação", ["Curiosidades", "Histórias", "TikTok", "YouTube"], horizontal=True, key="mp22_area")
+    if area == "TikTok":
+        visual_style = "TikTok — cartoon expressivo"
+        aspect = "9:16"
+        format_name = "TikTok vertical"
+    elif area == "Curiosidades":
+        visual_style = "Curiosidades — animação explicativa"
+        aspect = st.selectbox("Proporção", ["9:16 vertical", "16:9 horizontal"], key="mp22_cur_ratio")
+        aspect = "9:16" if aspect.startswith("9:16") else "16:9"
+        format_name = "Curiosidades vertical" if aspect == "9:16" else "YouTube horizontal"
+    elif area == "YouTube":
+        visual_style = "História/curiosidade — animação cinematográfica"
+        aspect = "16:9"
+        format_name = "YouTube horizontal"
+        st.info("O projeto será planejado em 16:9. Para Shorts, use a área TikTok ou selecione formato vertical na produção de curiosidades.")
+    else:
+        visual_style = "História — animação cinematográfica"
+        aspect = st.selectbox("Proporção", ["9:16 vertical", "16:9 horizontal"], key="mp22_story_ratio")
+        aspect = "9:16" if aspect.startswith("9:16") else "16:9"
+        format_name = "História vertical" if aspect == "9:16" else "YouTube horizontal"
+
+    st.divider()
+    st.header("🔎 1. Pesquisar o tema")
+    st.write("Digite o nome de um fato, lugar, pessoa ou acontecimento. O Minepet buscará contexto para montar uma narração — não apenas repetirá o título.")
+    topic = st.text_input("Qual assunto vamos pesquisar?", key="mp22_topic", placeholder="Ex.: Como surgiu a cidade de Machu Picchu?")
+    col_a, col_b, col_c = st.columns([1,1,1])
+    with col_a:
+        language_label = st.selectbox("Idioma da pesquisa", ["Português", "Inglês"], key="mp22_lang")
+    with col_b:
+        duration = st.select_slider("Duração aproximada", options=[1, 2, 3, 5, 8, 10], value=2, key="mp22_duration")
+    with col_c:
+        tone = st.selectbox("Tom da narração", ["Curioso e envolvente", "Documental", "Aventura", "Mistério leve", "Didático"], key="mp22_tone")
+    if st.button("🌐 Pesquisar e reunir informações", type="primary", key="mp22_research"):
+        try:
+            with st.spinner("Pesquisando fontes e organizando os resultados..."):
+                result = _minepet_research_topic(topic, "pt" if language_label == "Português" else "en")
+            st.session_state["mp22_research_result"] = result
+            st.session_state.pop("mp22_script", None)
+            st.session_state.pop("mp22_storyboard", None)
+        except Exception as exc:
+            st.error("A pesquisa não foi concluída. Verifique sua conexão e tente novamente. Detalhe: " + str(exc)[:240])
+
+    research = st.session_state.get("mp22_research_result")
+    if research:
+        st.subheader("Resultados encontrados")
+        st.caption(research.get("notice", ""))
+        for item in research.get("items", []):
+            with st.expander("📖 " + item["title"], expanded=True):
+                st.write(item["extract"])
+                st.markdown(f"[Abrir fonte original]({item['url']})")
+        if st.button("✍️ Criar narração a partir da pesquisa", type="primary", key="mp22_create_script"):
+            st.session_state["mp22_script"] = _minepet_build_research_script(research, format_name, duration, tone)
+        if st.session_state.get("mp22_script"):
+            st.divider()
+            st.header("🎙️ 2. Roteiro de narração")
+            edited = st.text_area("Revise e edite a narração", value=st.session_state["mp22_script"], height=360, key="mp22_script_editor")
+            st.session_state["mp22_script"] = edited
+            st.download_button("⬇️ Baixar roteiro (.md)", edited, file_name="roteiro_minepet.md", mime="text/markdown")
+            if st.button("🎞️ Criar storyboard e direções de cena", type="primary", key="mp22_storyboard_btn"):
+                st.session_state["mp22_storyboard"] = _minepet_make_storyboard(topic, edited, visual_style, aspect)
+            storyboard = st.session_state.get("mp22_storyboard")
+            if storyboard:
+                st.header("🎥 3. Storyboard e direção visual")
+                st.caption(f"Estilo: {visual_style} · Proporção: {aspect}")
+                for shot in storyboard:
+                    with st.expander(f"Cena {shot['scene']:02d} · {shot['duration']}s", expanded=shot["scene"] == 1):
+                        st.write("**Narração:** " + shot["narration"])
+                        st.write("**Câmera:** " + shot["camera"])
+                        st.code(shot["visual_direction"], language="text")
+                st.download_button("⬇️ Baixar storyboard (.json)", json.dumps(storyboard, ensure_ascii=False, indent=2), file_name="storyboard_minepet.json", mime="application/json")
+                st.info("Este storyboard é um plano de produção. A geração de vídeo realista e a narração em áudio ainda exigem integrar modelos/serviços próprios; esta versão não finge que já renderizou esses recursos.")
+
+    st.divider()
+    with st.expander("🧩 Próximas integrações: áudio e geração visual"):
+        st.markdown("""
+        - **Voz:** conectar um serviço de síntese de fala em português e sincronizar legendas.
+        - **Imagem:** conectar um gerador de imagens para criar referências visuais por cena.
+        - **Vídeo:** conectar um modelo de geração de clipes, mantendo personagem, figurino e ambiente consistentes.
+        - **Editor:** enviar os clipes para a linha do tempo atual e finalizar com FFmpeg.
+
+        Para serviços pagos, usar limites de orçamento e pedir confirmação antes de qualquer geração.
+        """)
+
+
+_interface6_studio21 = interface6
+def interface6():
+    _interface6_studio21()
+    _minepet_studio22()
+
+
