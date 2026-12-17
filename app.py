@@ -6,201 +6,355 @@ import tempfile
 import os
 import math
 
+# CONFIGURAÇÕES
 st.set_page_config(
-    page_title="Minepet AI Studio",
+    page_title="Minepet AI Studio 2.0",
     page_icon="🎬",
     layout="centered"
 )
 
 W, H = 480, 854
 FPS = 15
-DURATION = 8
+DURATION = 12
+TOTAL_FRAMES = FPS * DURATION
 
 
-def font(size):
+# FONTES
+def get_font(size):
     try:
         return ImageFont.truetype("DejaVuSans-Bold.ttf", size)
     except:
         return ImageFont.load_default()
 
 
-def draw_text(draw, text, y, f, fill, max_width=420):
+# TEXTO COM CONTORNO
+def draw_centered_text(draw, text, y, size=24):
+    f = get_font(size)
     words = text.split()
     lines = []
-    line = ""
+    current = ""
 
     for word in words:
-        test = (line + " " + word).strip()
-
-        if draw.textbbox((0, 0), test, font=f)[2] <= max_width:
-            line = test
+        test = (current + " " + word).strip()
+        if draw.textbbox((0, 0), test, font=f)[2] < 430:
+            current = test
         else:
-            lines.append(line)
-            line = word
+            if current:
+                lines.append(current)
+            current = word
 
-    if line:
-        lines.append(line)
+    if current:
+        lines.append(current)
 
-    for item in lines[:3]:
-        box = draw.textbbox((0, 0), item, font=f)
+    for line in lines[:2]:
+        box = draw.textbbox((0, 0), line, font=f)
         x = (W - (box[2] - box[0])) // 2
-
         draw.text(
-            (x, y),
-            item,
-            font=f,
-            fill=fill,
-            stroke_width=2,
-            stroke_fill=(20, 20, 35)
+            (x, y), line, font=f,
+            fill="white",
+            stroke_width=3,
+            stroke_fill=(10, 12, 25)
         )
+        y += 34
 
-        y += 35
 
+# FUNDO CINEMATOGRÁFICO
+def draw_background(draw, scene, frame):
+    colors = [
+        ((15, 25, 65), (100, 100, 170)),
+        ((25, 35, 80), (180, 115, 100)),
+        ((30, 15, 75), (100, 65, 170)),
+        ((15, 20, 55), (45, 90, 125))
+    ]
 
-def make_frame(i, idea, hero):
-    im = Image.new("RGB", (W, H), (35, 43, 90))
-    d = ImageDraw.Draw(im)
+    top, bottom = colors[scene]
 
-    # Céu
     for y in range(H):
-        color = (
-            int(30 + y * 0.035),
-            int(40 + y * 0.025),
-            int(95 + y * 0.045)
+        p = y / H
+        color = tuple(
+            int(top[c] * (1 - p) + bottom[c] * p)
+            for c in range(3)
         )
-        d.line((0, y, W, y), fill=color)
+        draw.line((0, y, W, y), fill=color)
 
     # Estrelas
-    for n in range(24):
-        x = (n * 83 + 37) % W
-        y = (n * 137 + 45) % 480
-        d.ellipse((x, y, x + 3, y + 3), fill=(255, 255, 220))
+    for n in range(55):
+        x = (n * 79 + 23) % W
+        y = (n * 131 + 17) % 500
+        glow = int(150 + 100 * abs(math.sin(frame * 0.04 + n)))
+        draw.ellipse(
+            (x, y, x + 3, y + 3),
+            fill=(glow, glow, 255)
+        )
 
     # Lua
-    d.ellipse((350, 105, 420, 175), fill=(255, 230, 160))
+    draw.ellipse((345, 90, 415, 160), fill=(255, 225, 175))
+    draw.ellipse((365, 90, 425, 150), fill=top)
 
-    # Ilha flutuante
-    d.ellipse((45, 590, 435, 735), fill=(60, 155, 90))
-    d.polygon(
-        [(55, 650), (425, 650), (335, 770), (145, 770)],
-        fill=(105, 70, 55)
+
+# ILHA E CASTELO
+def draw_island(draw, frame):
+    shift = int(math.sin(frame * 0.04) * 5)
+
+    # Montanhas distantes
+    draw.polygon(
+        [(0, 570), (90, 420), (180, 570)],
+        fill=(45, 55, 100)
     )
-    d.rectangle((45, 625, 435, 670), fill=(75, 175, 95))
-
-    # Construções
-    d.rectangle((65, 500, 145, 635), fill=(100, 115, 180))
-    d.polygon(
-        [(55, 500), (105, 445), (155, 500)],
-        fill=(220, 95, 85)
-    )
-
-    d.rectangle((330, 520, 400, 635), fill=(130, 95, 175))
-    d.polygon(
-        [(320, 520), (365, 465), (410, 520)],
-        fill=(230, 165, 80)
+    draw.polygon(
+        [(260, 570), (370, 390), (480, 570)],
+        fill=(55, 55, 115)
     )
 
-    # Personagem
-    bob = int(math.sin(i * 0.22) * 8)
-    x = 240
-    y = 510 + bob
+    # Ilha
+    draw.ellipse(
+        (25, 585 + shift, 455, 730 + shift),
+        fill=(65, 150, 85)
+    )
+    draw.polygon(
+        [
+            (40, 655 + shift),
+            (440, 655 + shift),
+            (330, 800 + shift),
+            (150, 800 + shift)
+        ],
+        fill=(95, 65, 55)
+    )
+
+    # Grama
+    draw.rectangle(
+        (35, 625 + shift, 445, 665 + shift),
+        fill=(90, 185, 95)
+    )
+
+    # Castelo
+    draw.rectangle((55, 480, 145, 640), fill=(110, 115, 155))
+    draw.rectangle((85, 440, 120, 640), fill=(140, 140, 180))
+    draw.polygon(
+        [(45, 480), (100, 410), (155, 480)],
+        fill=(180, 75, 75)
+    )
+
+    draw.rectangle((335, 500, 415, 640), fill=(120, 105, 155))
+    draw.polygon(
+        [(325, 500), (375, 435), (425, 500)],
+        fill=(220, 155, 75)
+    )
+
+    # Janelas
+    for x in [75, 115, 355, 390]:
+        draw.rectangle(
+            (x, 535, x + 13, 565),
+            fill=(255, 220, 125)
+        )
+
+
+# PERSONAGEM BLOCADO
+def draw_character(draw, x, y, frame, pose="walk"):
+    bob = int(math.sin(frame * 0.22) * 5)
 
     # Sombra
-    d.ellipse(
-        (x - 65, 675, x + 65, 700),
-        fill=(35, 45, 55)
+    draw.ellipse(
+        (x - 48, y + 155, x + 48, y + 175),
+        fill=(35, 40, 55)
     )
+
+    # Movimento das pernas
+    movement = int(math.sin(frame * 0.35) * 13)
+
+    if pose == "walk":
+        leg1 = movement
+        leg2 = -movement
+    else:
+        leg1 = 0
+        leg2 = 0
 
     # Pernas
-    d.rectangle(
-        (x - 35, y + 95, x - 5, y + 175),
-        fill=(40, 65, 145)
+    draw.rectangle(
+        (x - 25, y + 80 + bob, x - 4, y + 145 + bob + leg1),
+        fill=(35, 55, 140)
     )
-    d.rectangle(
-        (x + 5, y + 95, x + 35, y + 175),
-        fill=(40, 65, 145)
+    draw.rectangle(
+        (x + 4, y + 80 + bob, x + 25, y + 145 + bob + leg2),
+        fill=(35, 55, 140)
     )
 
-    # Sapatos
-    d.rectangle(
-        (x - 42, y + 160, x - 2, y + 180),
-        fill=(35, 30, 40)
+    # Botas
+    draw.rectangle(
+        (x - 30, y + 137 + bob + leg1, x - 2, y + 153 + bob + leg1),
+        fill=(35, 30, 35)
     )
-    d.rectangle(
-        (x + 2, y + 160, x + 42, y + 180),
-        fill=(35, 30, 40)
+    draw.rectangle(
+        (x + 2, y + 137 + bob + leg2, x + 30, y + 153 + bob + leg2),
+        fill=(35, 30, 35)
+    )
+
+    # Braços
+    arm = int(math.sin(frame * 0.3) * 12)
+
+    draw.rectangle(
+        (x - 43, y + 20 + bob + arm, x - 27, y + 90 + bob + arm),
+        fill=(205, 145, 105)
+    )
+    draw.rectangle(
+        (x + 27, y + 20 + bob - arm, x + 43, y + 90 + bob - arm),
+        fill=(205, 145, 105)
     )
 
     # Corpo
-    d.rectangle(
-        (x - 48, y + 15, x + 48, y + 110),
-        fill=(35, 125, 220)
+    draw.rectangle(
+        (x - 30, y + 5 + bob, x + 30, y + 95 + bob),
+        fill=(35, 105, 205)
     )
-    d.rectangle(
-        (x - 48, y + 15, x + 48, y + 30),
-        fill=(80, 180, 255)
-    )
-
-    # Braços animados
-    swing = int(math.sin(i * 0.35) * 12)
-
-    d.rectangle(
-        (x - 75, y + 25 + swing, x - 48, y + 100 + swing),
-        fill=(220, 165, 115)
-    )
-    d.rectangle(
-        (x + 48, y + 25 - swing, x + 75, y + 100 - swing),
-        fill=(220, 165, 115)
+    draw.rectangle(
+        (x - 30, y + 5 + bob, x + 30, y + 18 + bob),
+        fill=(80, 175, 255)
     )
 
     # Cabeça
-    d.rectangle(
-        (x - 43, y - 65, x + 43, y + 20),
-        fill=(225, 175, 125)
+    draw.rectangle(
+        (x - 29, y - 58 + bob, x + 29, y + 8 + bob),
+        fill=(225, 170, 125)
     )
-    d.rectangle(
-        (x - 43, y - 65, x + 43, y - 50),
-        fill=(70, 45, 35)
+
+    # Cabelo
+    draw.rectangle(
+        (x - 29, y - 58 + bob, x + 29, y - 43 + bob),
+        fill=(45, 30, 25)
+    )
+    draw.rectangle(
+        (x - 29, y - 43 + bob, x - 17, y - 30 + bob),
+        fill=(45, 30, 25)
     )
 
     # Olhos
-    d.rectangle(
-        (x - 23, y - 25, x - 12, y - 12),
+    draw.rectangle(
+        (x - 17, y - 22 + bob, x - 9, y - 12 + bob),
         fill=(20, 20, 30)
     )
-    d.rectangle(
-        (x + 12, y - 25, x + 23, y - 12),
+    draw.rectangle(
+        (x + 9, y - 22 + bob, x + 17, y - 12 + bob),
         fill=(20, 20, 30)
     )
+
+
+# CRISTAL MÁGICO
+def draw_crystal(draw, frame):
+    pulse = int(10 + 5 * math.sin(frame * 0.3))
+
+    # Brilho
+    for size in [55, 42, 30]:
+        draw.ellipse(
+            (
+                300 - size - pulse // 2,
+                570 - size - pulse // 2,
+                300 + size + pulse // 2,
+                570 + size + pulse // 2
+            ),
+            fill=(55, 55, 140)
+        )
+
+    # Cristal
+    draw.polygon(
+        [(300, 510), (330, 565), (300, 625), (270, 565)],
+        fill=(100, 225, 255)
+    )
+    draw.polygon(
+        [(300, 510), (300, 625), (330, 565)],
+        fill=(210, 255, 255)
+    )
+
+
+# PARTÍCULAS MÁGICAS
+def draw_particles(draw, frame):
+    for n in range(28):
+        angle = n * 2.4 + frame * 0.09
+        radius = 35 + (n % 5) * 13
+        x = int(300 + math.cos(angle) * radius)
+        y = int(570 + math.sin(angle) * radius)
+
+        size = 2 + n % 3
+
+        draw.ellipse(
+            (x - size, y - size, x + size, y + size),
+            fill=(120, 230, 255)
+        )
+
+
+# EFEITO DE CÂMERA
+def camera_effect(image, zoom):
+    new_w = int(W / zoom)
+    new_h = int(H / zoom)
+
+    left = (W - new_w) // 2
+    top = (H - new_h) // 2
+
+    cropped = image.crop(
+        (left, top, left + new_w, top + new_h)
+    )
+
+    return cropped.resize(
+        (W, H),
+        Image.Resampling.LANCZOS
+    )
+
+
+# CRIAÇÃO DAS CENAS
+def make_frame(i, idea, hero):
+    scene = min(i // (FPS * 3), 3)
+    local_frame = i % (FPS * 3)
+
+    image = Image.new("RGB", (W, H))
+    draw = ImageDraw.Draw(image)
+
+    draw_background(draw, scene, i)
+    draw_island(draw, i)
+
+    if scene == 0:
+        x = 100 + int(local_frame * 2.2)
+        draw_character(draw, x, 535, i, "walk")
+        caption = f"{hero} chegou a uma ilha misteriosa."
+
+    elif scene == 1:
+        draw_character(draw, 205, 535, i, "walk")
+        draw_crystal(draw, i)
+        caption = f"{hero} encontrou algo brilhando."
+
+    elif scene == 2:
+        draw_character(draw, 205, 535, i, "stand")
+        draw_crystal(draw, i)
+        draw_particles(draw, i)
+        caption = "Uma energia misteriosa despertou!"
+
+    else:
+        draw_character(draw, 205, 535, i, "stand")
+        draw_crystal(draw, i)
+        draw_particles(draw, i)
+        caption = f"{hero} descobriu seu poder!"
+
+    # Zoom progressivo
+    zoom = 1.0 + 0.07 * (local_frame / (FPS * 3))
+    image = camera_effect(image, zoom)
 
     # Legenda
-    d.rectangle(
-        (15, 755, 465, 835),
-        fill=(15, 18, 35)
-    )
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((10, 745, 470, 835), fill=(10, 13, 30))
+    draw_centered_text(draw, caption, 770, 22)
 
-    caption = f"{hero} começa sua aventura!"
-
-    draw_text(
-        d,
-        caption,
-        780,
-        font(21),
-        (255, 255, 255),
-        420
-    )
-
-    return im
+    return image
 
 
-st.title("🎬 Minepet AI Studio")
+# INTERFACE
+st.title("🎬 Minepet AI Studio 2.0")
 st.subheader("Seu estúdio de animações blocadas")
 
-st.write("Crie um pequeno vídeo animado a partir da sua ideia.")
+st.write(
+    "Transforme sua ideia em uma pequena aventura cinematográfica."
+)
 
 idea = st.text_area(
     "Ideia da história",
-    placeholder="Exemplo: Um garoto descobre um poder secreto..."
+    placeholder="Exemplo: Kael encontra um poder misterioso..."
 )
 
 hero = st.text_input(
@@ -209,6 +363,7 @@ hero = st.text_input(
 )
 
 
+# RENDERIZAÇÃO
 if st.button("🚀 Gerar meu vídeo", type="primary"):
 
     if not idea.strip():
@@ -219,15 +374,13 @@ if st.button("🚀 Gerar meu vídeo", type="primary"):
         status = st.empty()
 
         with tempfile.NamedTemporaryFile(
-            suffix=".mp4",
-            delete=False
+            suffix=".mp4", delete=False
         ) as temp:
             video_path = temp.name
 
         writer = None
 
         try:
-            # CONFIGURAÇÃO CORRIGIDA
             writer = imageio_ffmpeg.write_frames(
                 video_path,
                 (W, H),
@@ -240,18 +393,13 @@ if st.button("🚀 Gerar meu vídeo", type="primary"):
 
             writer.send(None)
 
-            total = FPS * DURATION
-
-            for i in range(total):
-
+            for i in range(TOTAL_FRAMES):
                 frame = make_frame(i, idea, hero)
-
                 writer.send(frame.tobytes())
 
-                progress.progress((i + 1) / total)
-
+                progress.progress((i + 1) / TOTAL_FRAMES)
                 status.write(
-                    f"Renderizando quadro {i + 1} de {total}..."
+                    f"Renderizando cena {i // (FPS * 3) + 1} de 4..."
                 )
 
             writer.close()
@@ -267,12 +415,12 @@ if st.button("🚀 Gerar meu vídeo", type="primary"):
             st.download_button(
                 "⬇️ Baixar vídeo MP4",
                 data=video_bytes,
-                file_name="minepet_video.mp4",
+                file_name="minepet_ai_studio_2.mp4",
                 mime="video/mp4"
             )
 
         except Exception as e:
-            st.error(f"Não foi possível renderizar: {e}")
+            st.error(f"Erro ao renderizar: {e}")
 
         finally:
             if writer is not None:
