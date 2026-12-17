@@ -1,7 +1,8 @@
-"""Minepet AI Studio 15.1 — renderização procedural cinematográfica.
+"""Minepet AI Studio 16.0 — renderização procedural cinematográfica.
 Execute com: streamlit run app.py
 Teste local: python app.py --demo teste.mp4 --quality 720
 """
+import dataclasses
 from types import SimpleNamespace
 
 def _roteiros():
@@ -259,6 +260,10 @@ O vale inteiro floresceu."""
         for name in ("story12","title13","historico14","curioso14","length13","factsec","model12","facttype15"):
             if name in state and (not route or ((name in ("factsec","facttype15","curioso14","historico14")) != (route=="facts"))):
                 state[name]=state[name]
+        if route!="youtube" or state.get("yt16")!="Músicas infantis":
+            if "lyrics16" in state:state["lyrics16"]=state["lyrics16"]
+        elif "story12" in state:
+            state["story12"]=state["story12"]
         if route:
             st.button("←  Voltar ao início",on_click=navigate,args=(None,),key="back15")
             return True
@@ -332,7 +337,7 @@ O vale inteiro floresceu."""
     button[kind="primary"]{background-color:#6741c8;border-color:#6741c8;color:white;border-radius:12px}
     div[data-testid="stTextArea"] textarea{line-height:1.65}
     </style>
-    <div class="mp-head"><b>◈ &nbsp; MINEPET &nbsp; / &nbsp; AI STUDIO &nbsp; 15</b>
+    <div class="mp-head"><b>◈ &nbsp; MINEPET &nbsp; / &nbsp; AI STUDIO &nbsp; 16</b>
     <h1>LABEL</h1><p>DESC</p>
     <div class="mp-film"><div>▶</div></div></div>""".replace("LABEL",label).replace("DESC",desc))
         if route=="facts":
@@ -945,12 +950,19 @@ def _cinema():
         key='historico14' if historical else 'curioso14'
         def example():st.session_state[key]=sample
         st.button("Usar exemplo",on_click=example,disabled=bool(st.session_state.get(key,"")))
-        text=st.text_area('Fato histórico' if historical else 'Qual curiosidade você quer contar?',key=key,height=165,max_chars=9000,placeholder=sample)
-        if not text.strip():return
+        with st.form("roteiro_"+key,clear_on_submit=False):
+            text=st.text_area('Fato histórico' if historical else 'Qual curiosidade você quer contar?',key=key,height=165,max_chars=9000,placeholder=sample)
+            go=st.form_submit_button("Criar vídeo agora",type="primary",width="stretch")
+            review=st.form_submit_button("Revisar cenas e escolher voz",width="stretch")
+        result=st.container()
+        if not text.strip():
+            if go or review:st.warning("Escreva o texto que será narrado antes de continuar.")
+            return
         try: lines=phrases(text)
         except ValueError as exc:
             st.warning(str(exc));return
         st.caption(f"{len(lines)} trechos · {rt.clock(seconds)} · Para narrar sem grandes pausas, procure usar cerca de {round(seconds*2)} palavras. Seu texto tem {len(text.split())}.")
+        st.caption("Se a fala precisar de mais tempo, o vídeo será ampliado até o limite de 3 minutos.")
         st.subheader("Ilustrações e narração")
         st.caption("As imagens são interpretações visuais. Se o tema não corresponder ao texto, mude a ilustração ou use uma imagem sua.")
         themes=[]
@@ -971,7 +983,7 @@ def _cinema():
         idx=st.selectbox("Ver cena",range(len(lines)),format_func=lambda i:f"{i+1} · {themes[i]}")
         wide=st.session_state['format14'].startswith("YouTube")
         quality=st.selectbox("Qualidade",list(profiles),index=1,format_func=lambda q:q+"p")
-        voice=st.selectbox("Voz",range(7),format_func=lambda x:"Narrador" if x==0 else f"Voz {x}")
+        voice=st.selectbox("Voz",range(9),format_func=voice_name)
         auto=st.checkbox("Ler o texto em português",True)
         music=st.checkbox("Trilha instrumental",True)
         captions=st.checkbox("Mostrar legendas",True)
@@ -982,23 +994,37 @@ def _cinema():
             st.image(preview,width="stretch" if wide else 275)
         except Exception as exc:st.warning(f"Confira a imagem escolhida. {exc}");return
         signature=hashlib.sha256(repr((themes,lines,historical,config,voice,auto,[(i,hashlib.sha256(p).hexdigest()) for i,p in pics.items()])).encode()).hexdigest()
-        if st.button("Gerar documentário",type="primary"):
+        st.caption("Para produzir o vídeo com os ajustes, toque em Criar vídeo agora, junto ao texto.")
+        if go:
             from pathlib import Path
             import tempfile
-            progress=st.progress(0.)
+            progress=result.progress(0.,text="Preparando a narração e as cenas…")
             try:
                 with tempfile.TemporaryDirectory() as folder:
                     dest=Path(folder)/'documentario.mp4'
+                    active=[config]
                     def render(n,t,u,level,k,part):
-                        return fact_frame(config,themes[n],lines[n],t,u,part,historical,pics.get(n))
-                    subs=movie(dest,[("", "Narrador",line) for line in lines],{"Narrador":{"voice":voice}},config,auto=auto,progress=progress.progress,renderer=render)
+                        return fact_frame(active[0],themes[n],lines[n],t,u,part,historical,pics.get(n))
+                    rows=[("", "Narrador",line) for line in lines]
+                    def prepare(rows,cast,folder,cfg,auto,recordings):
+                        timing=tracks8(rows,cast,folder,cfg,auto,recordings,adapt=True)
+                        active[0]=replace(cfg,duration=round(len(timing[1])/cfg.fps))
+                        return timing
+                    subs=movie(dest,rows,{"Narrador":{"voice":voice}},config,auto=auto,
+                        progress=lambda v:progress.progress(v,text=f"Criando vídeo · {round(100*v)}%"),renderer=render,
+                        prepare=prepare)
                     st.session_state['doc14']=(signature,dest.read_bytes(),subs)
-            except Exception as exc:st.error(str(exc))
+            except Exception as exc:
+                result.error(str(exc) or "Falha na renderização. Tente 540p e desative a suavização.")
+                return
+            finally:progress.empty()
         saved,data,srt=st.session_state.get('doc14',(None,None,None))
         if saved==signature:
-            st.video(data)
-            st.download_button("Baixar vídeo MP4",data,"documentario.mp4","video/mp4")
-            st.download_button("Baixar legendas",srt,"documentario.srt","text/plain")
+            with result:
+                st.success("Vídeo pronto! Duração de "+srt.strip().split(" --> ")[-1].split(",")[0])
+                st.video(data)
+                st.download_button("Baixar vídeo MP4",data,"documentario.mp4","video/mp4")
+                st.download_button("Baixar legendas",srt,"documentario.srt","text/plain")
 
     return SimpleNamespace(**locals())
 
@@ -2570,7 +2596,7 @@ def get_moment(frame_index, scenes, settings, cuts=None):
 
 def project_to_json(project, settings):
     payload = {
-        "version": "15.1",
+        "version": "16.0",
         "project": asdict(project),
         "settings": asdict(settings),
     }
@@ -4057,11 +4083,12 @@ def receive(ptr,count,events):
     return 0
 lib.espeak_SetSynthCallback(receive)
 for i,person,phrase in json.load(sys.stdin):
-    variant=["m3","f3","m2","f4","m1","f2","m4"][person%7]
+    variant=["m3","f3","m2","f4","m1","f2","m4","f5","m6"][person%9]
     if lib.espeak_SetVoiceByName(("pt-br+"+variant).encode()):
         raise ValueError("Voz em português indisponível")
-    lib.espeak_SetParameter(1,156+person%3*5,0)
-    lib.espeak_SetParameter(3,45+person%4*5,0)
+    lib.espeak_SetParameter(1,171 if person>=7 else 156+person%3*5,0)
+    lib.espeak_SetParameter(3,({7:70,8:79}.get(person,45+person%4*5)),0)
+    lib.espeak_SetParameter(4,68 if person>=7 else 50,0)
     chunks.clear()
     data=phrase.encode("utf-8")
     if lib.espeak_Synth(data,len(data)+1,0,1,0,1,None,None) or not chunks:
@@ -4973,7 +5000,7 @@ def frame8(settings,row,cast,t,u,mouth,number,prop,aa=False,progress=0,beat_id=0
     return img
 
 
-def tracks8(rows,cast,folder,settings,auto,recordings):
+def tracks8(rows,cast,folder,settings,auto,recordings,adapt=False):
     voices8(rows,cast,folder,auto,recordings)
     hz=22050
     fps=settings.fps
@@ -4983,6 +5010,10 @@ def tracks8(rows,cast,folder,settings,auto,recordings):
         if src.exists():
             with wave.open(str(src)) as wav: sizes.append(wav.getnframes())
         else:sizes.append(0)
+    if adapt:
+        minimum=math.ceil(sum(max(math.ceil((n/hz+.19)*fps),math.ceil(.72*fps)) for n in sizes)/fps)
+        if minimum>180:raise ValueError(f"A leitura exige {minimum} segundos. Divida o texto em episódios de até 3 minutos ou desative a voz.")
+        settings=dataclasses.replace(settings,duration=max(settings.duration,minimum))
     cuts=rt.schedule(sizes,rows,settings.duration,fps,hz)
     face=[]
     subtitles=[]
@@ -5026,10 +5057,12 @@ def tracks8(rows,cast,folder,settings,auto,recordings):
     return cuts,face,"\n".join(subtitles)
 
 
-def movie8(target,rows,cast,settings,auto=True,recordings=None,prop=None,progress=None,renderer=None):
+def movie8(target,rows,cast,settings,auto=True,recordings=None,prop=None,progress=None,renderer=None,prepare=None):
     with tempfile.TemporaryDirectory() as tmp,tempfile.TemporaryFile() as log:
         folder=Path(tmp)
-        cuts,face,srt=tracks8(rows,cast,folder,settings,auto,recordings)
+        cuts,face,srt=(prepare or tracks8)(rows,cast,folder,settings,auto,recordings)
+        if len(face)!=settings.total:
+            settings=dataclasses.replace(settings,duration=round(len(face)/settings.fps))
         args=ffmpeg_args(target,settings,folder/"mix.wav")
 
         with subprocess.Popen(args,stdin=subprocess.PIPE,stderr=log) as proc:
@@ -5082,7 +5115,7 @@ def studio8(st,story,style):
             person["style"]=st.selectbox("Penteado",range(4),index=person["style"],
                 format_func=lambda n:["Dois coques","Cachos","Comprido","Espetado"][n],key=prefix+"style")
             person["gear"]=st.multiselect("Acessórios",GEAR,person["gear"],key=prefix+"gear")
-            person["voice"]=st.selectbox("Voz sintética",range(1,7),index=person["voice"]-1,key=prefix+"voice")
+            person["voice"]=st.selectbox("Voz sintética",range(1,9),format_func=voice_name,index=person["voice"]-1,key=prefix+"voice")
     st.subheader("Direção de cena")
     auto=st.checkbox("Vozes automáticas em português",True)
     music=st.checkbox("Trilha instrumental",True)
@@ -5244,7 +5277,7 @@ def studio11(st,story):
         a,b=st.columns(2)
         roles[name]=a.selectbox(f"Personagem de {name}",[1,6,7],index=[1,6,7].index(suggested),
             format_func={1:"Protagonista",6:"Inventora",7:"Guardião"}.get,key=f"role12_{name}")
-        voices[name]=b.selectbox(f"Voz de {name}",range(1,7),index={1:2,6:1,7:4}[roles[name]]-1,
+        voices[name]=b.selectbox(f"Voz de {name}",range(1,9),format_func=voice_name,index={1:2,6:1,7:4}[roles[name]]-1,
                                  key=f"voice12_{name}")
     if len(set(roles.values()))!=len(names):
         st.warning("Escolha personagens diferentes para cada nome do roteiro.")
@@ -5298,15 +5331,188 @@ def studio11(st,story):
         st.download_button("Baixar legendas",srt,"fantasia.srt","text/plain")
 
 
+def voice_name(i):
+    return {0:"Narrador",7:"Infantil · Bia",8:"Infantil · Dudu"}.get(i,f"Voz {i}")
+
+def kids_track(lines,style,voice,seconds,variation):
+    """Compõe compassos de quatro tempos, com um verso por frase musical."""
+    import numpy as np
+    hz=22050
+    rng=random.Random(stable_seed('|'.join(lines)+style+str(variation)))
+    quiet=style=="Canção de ninar"
+    pop=style=="Pop colorido"
+    target=76 if quiet else 124 if pop else 104
+    bars=max(1,round(seconds*target/240))
+    if len(lines)>bars and math.ceil(len(lines)*240/target)>180:raise ValueError("Divida a letra em duas músicas ou reduza a quantidade de versos.")
+    if len(lines)>bars:
+        raise ValueError(f"Para {len(lines)} versos, aumente o tempo para cerca de {math.ceil(len(lines)*240/target)} segundos ou use menos versos.")
+    beat=seconds/(4*bars)
+    clips=[]
+    if voice!="Instrumental":
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            rows=[("",("Bia" if i%2==0 else "Dudu") if voice=="Dueto" else voice,line) for i,line in enumerate(lines)]
+            voices8(rows,{"Bia":{"voice":7},"Dudu":{"voice":8}},folder,True,None)
+            for i in range(len(lines)):
+                with wave.open(str(folder/f"{i}.wav"),"rb") as src:
+                    x=np.frombuffer(src.readframes(src.getnframes()),dtype='<i2').astype('f')/32768
+                pos=np.flatnonzero(abs(x)>.006)
+                if not len(pos):raise ValueError(f"Confira o verso {i+1}. Use palavras em português.")
+                x=x[max(0,pos[0]-180):pos[-1]+440]
+                clips.append(x*(.64/max(.01,np.max(abs(x)))))
+    lengths=[max(1,math.ceil((len(x)/hz+.09)/(4*beat*1.12))) for x in clips] if clips else [1]*len(lines)
+    n=sum(lengths)
+    if n>bars and math.ceil(n*4*beat)+2>180:raise ValueError("Encurte os versos ou divida a música em duas partes para caber em 3 minutos.")
+    if n>bars:
+        raise ValueError(f"Os versos precisam de mais espaço. Tente {math.ceil(n*4*beat)+2} segundos ou encurte os versos mais longos.")
+    mix=np.zeros(hz*seconds,dtype='f')
+    vocal=np.zeros_like(mix)
+    spans=[]
+    bar=0
+    while bar<bars:
+        for i,length in enumerate(lengths):
+            if bar+length>bars:break
+            start,end=round(bar*4*beat*hz),round((bar+length)*4*beat*hz)
+            spans.append((start/hz,end/hz,i))
+            if clips:
+                x=clips[i]
+                capacity=end-start-int(.08*hz)
+                if len(x)>capacity:
+                    x=np.interp(np.linspace(0,len(x)-1,capacity),np.arange(len(x)),x)
+                at=start+int(.045*hz)
+                vocal[at:at+len(x)]=x
+            bar+=length
+        if bar+lengths[0]>bars or bar>=bars:break
+    def play(at,dur,note,vol,kind):
+        left=round(at*beat*hz)
+        count=min(len(mix)-left,round(dur*beat*hz))
+        if count<=0:return
+        t=np.arange(count)/hz
+        freq=440*2**((note-69)/12)
+        a=TAU*freq*t
+        env=np.minimum(t*140,1)*np.minimum(1,(count/hz-t)*25)
+        if kind=="kick":
+            sound=np.sin(TAU*(54*t+2.6*(1-np.exp(-45*t))))*np.exp(-19*t)
+        elif kind=="tap":
+            sound=np.sin(1421*t+5*np.sin(2881*t))*np.exp(-37*t)
+        elif kind=="bell":
+            sound=(np.sin(a)+.24*np.sin(2*a)+.15*np.sin(3*a))*np.exp(-4*t)
+        else:sound=(np.sin(a)+.17*np.sin(2*a))*np.exp(-1.6*t)
+        mix[left:left+count]+=vol*sound*env
+    chords=[(60,64,67),(57,60,64),(53,57,60),(55,59,62)]
+    turn=rng.choice([[0,1,2,3],[0,2,1,3],[0,3,1,2]])
+    motif=[0,rng.choice([1,2]),2,rng.choice([0,1])]
+    for j in range(bars):
+        last=j==bars-1
+        chord=chords[0 if last else turn[j%4]]
+        for k in range(4):
+            at=j*4+k
+            if last and k>1:continue
+            if k%2==0:play(at,2,chord[0]-12,.102,"bass")
+            play(at,1.2,chord[(k+j)%3],.062,"soft")
+            degree=0 if last else motif[k] if j%4<2 else motif[3-k]
+            play(at,1.6,chord[degree]+12,.108 if not clips else .074,"bell")
+            if k%2 and not quiet and not last:play(at+.5,.58,chord[1]+12,.046,"bell")
+            if not quiet:
+                play(at,.43,0,.114 if pop else .079,"kick" if k%2==0 else "tap")
+                if pop:play(at+.5,.24,0,.041,"tap")
+    mix+=vocal
+    mix[-int(.12*hz):]*=np.linspace(1,0,int(.12*hz))
+    mix*=.9/max(.46,float(np.max(abs(mix))))
+    out=io.BytesIO()
+    with wave.open(out,'wb') as dst:
+        dst.setparams((1,2,hz,0,'NONE','NONE'))
+        dst.writeframes((mix*32767).astype('<i2').tobytes())
+    return out.getvalue(),spans,beat,(np.abs(vocal).reshape(seconds*50,441).mean(axis=1)*12).clip(0,1).tolist()
+
+def kids_video(dest,track,lines,voice,place,config,progress):
+    wav,spans,beat,levels=track
+    cast=cast8(['Bia','Dudu'])
+    def prepare(rows,people,folder,cfg,auto,recs):
+        (folder/'mix.wav').write_bytes(wav)
+        cuts=[round(a*cfg.fps) for a,b,i in spans]+[cfg.total]
+        face=[levels[min(len(levels)-1,int(i*50/cfg.fps))] for i in range(cfg.total)]
+        return cuts,face,""
+    def render(n,t,u,level,k,part):
+        start,end,i=spans[n]
+        who=('Bia' if i%2==0 else 'Dudu') if voice=="Dueto" else voice
+        if voice=="Instrumental" or t>=end:who=""
+        line=lines[i] if t<end else ""
+        env=place if place!="Variar" else ['forest','sky','ocean','sunset'][i%4]
+        action=(6,5,1,3)[n%4]
+        frame=frame8(config,(env,who,line),cast,t,(t/(beat*4))%1,level,n,None,False,t/config.duration,action)
+        if line:cine.lower(frame,line)
+        return frame
+    return movie8(dest,[],cast,config,progress=progress,renderer=render,prepare=prepare)
+
+def kids_ui(st):
+    st.title("Músicas infantis")
+    st.caption("Crie uma melodia com instrumentos e vozes sintéticas em português. As vozes recitam os versos no ritmo da música. Você também pode baixar só o instrumental.")
+    state=st.session_state
+    style=st.selectbox("Estilo musical",["Cantiga alegre","Pop colorido","Canção de ninar"])
+    topic=st.text_input("Tema da letra",value="o sol",max_chars=42)
+    def suggest():
+        name=topic.strip() or "a lua"
+        text=(f"Olha só, {name}!\nBate palma, vem brincar!\nUm, dois, três, já!\nTodo mundo a pular!" if style=="Cantiga alegre"
+              else f"Vem ver {name}!\nGira, gira sem parar!\nUm passinho pra cá\nOutro passo pra lá!" if style=="Pop colorido"
+              else f"Boa noite, {name}.\nFecha os olhos devagar.\nUma estrela lá no céu\nVai te ver sonhar.")
+        state["lyrics16"]=text
+    def draft():
+        state['before16']=state.get('lyrics16','')
+        suggest()
+    if "lyrics16" not in state:suggest()
+    st.button("Sugerir letra com o tema",on_click=draft)
+    if "before16" in state:
+        def undo():state["lyrics16"]=state.pop("before16")
+        st.button("Recuperar letra anterior",on_click=undo)
+    text=st.text_area("Letra · um verso curto por linha",height=155,key="lyrics16",max_chars=2000)
+    lines=[l.strip() for l in text.splitlines() if l.strip()]
+    voice=st.selectbox("Voz infantil",["Dueto","Bia","Dudu","Instrumental"])
+    seconds=st.slider("Duração em segundos",15,180,30,key="musicsec16")
+    variation=st.selectbox("Variação da melodia",list(range(1,9)))
+    st.caption("Os versos se repetem para preencher o tempo. Escolha Instrumental para usar a música de fundo em outro vídeo.")
+    sig=(tuple(lines),style,voice,seconds,variation)
+    if st.button("Criar música",type="primary",width="stretch"):
+        if not lines:st.warning("Digite a letra ou toque em Sugerir letra com o tema.");return
+        try:
+            with st.spinner("Compondo a música…"):state['track16']=(sig,kids_track(lines,style,voice,seconds,variation))
+        except Exception as exc:st.error(str(exc));return
+    old,track=state.get("track16",(None,None))
+    if old!=sig:return
+    st.audio(track[0],format="audio/wav")
+    st.download_button("Baixar música WAV",track[0],"cantiga.wav","audio/wav")
+    st.subheader("Videoclipe para o YouTube")
+    place=st.selectbox("Cenário",["Variar",*STAGES],format_func=lambda x:STAGES.get(x,"Alternar cenários"))
+    look=st.radio("Personagens",STYLE9,horizontal=True)
+    q=st.selectbox("Resolução",list(PROFILES),format_func=lambda v:v+"p")
+    cfg=Settings(quality=q,wide=True,duration=seconds,cubes=look=="Blocos",subtitles=False,music=False)
+    key=(sig,place,cfg)
+    if st.button("Gerar videoclipe",type="primary"):
+        bar=st.progress(0.)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                f=Path(folder)/'cantiga.mp4'
+                kids_video(f,track,lines,voice,place,cfg,bar.progress)
+                state['clip16']=(key,f.read_bytes())
+        except Exception as exc:st.error(str(exc))
+    old,data=state.get('clip16',(None,None))
+    if old==key:
+        st.video(data)
+        st.download_button("Baixar videoclipe",data,"cantiga.mp4","video/mp4")
+
+
 def interface6():
     import streamlit as st
 
     st.set_page_config(
-        page_title="Minepet AI Studio 15.1",
+        page_title="Minepet AI Studio 16.0",
         page_icon="🎬",
         layout="centered",
     )
     if not rt.home(st):return
+    if st.session_state.get("destination15")=="youtube":
+        section=st.radio("O que criar no YouTube?",["Histórias animadas","Músicas infantis"],horizontal=True,key="yt16")
+        if section=="Músicas infantis":return kids_ui(st)
     mode,duration,story=rt.editor(st,MODELS12,EXAMPLES12,HELP12)
     if mode=="documentary": return cine.facts_ui(st,rt,Settings,movie8,PROFILES)
     if not story.strip(): return
@@ -5434,7 +5640,7 @@ def verify_engine():
         assert image.size == (540, 960)
         assert image.mode == "RGB"
     assert "00:00:00,000" in export_srt(project, settings)
-    assert json.loads(project_to_json(project, settings))["version"] == "15.1"
+    assert json.loads(project_to_json(project, settings))["version"] == "16.0"
     # Exercita cada ambiente novo e cada efeito no tamanho de saída leve.
     for world in WORLD6:
         assert world_background(world, 540, 960, 19).size == (540, 960)
@@ -5446,7 +5652,7 @@ def verify_engine():
 
 
 def cli():
-    parser = argparse.ArgumentParser(description="Minepet AI Studio 15.1")
+    parser = argparse.ArgumentParser(description="Minepet AI Studio 16.0")
     parser.add_argument("--demo", help="Caminho do vídeo MP4")
     parser.add_argument("--self-test", action="store_true", help="Exercita funções do motor")
     parser.add_argument("--quality", choices=PROFILES, default="720")
