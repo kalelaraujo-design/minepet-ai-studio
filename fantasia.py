@@ -362,12 +362,42 @@ class Scene:
 SHOTS=['Praça flutuante','Retrato','O toque','Cristal','Despertar','Olhar final','A inventora','O guardião','Plateia']
 LINES=['Todos esperavam um sinal.','Ninguém apostou em mim.','Toquei o cristal.','A cidade inteira tremeu.','O céu se abriu!','Agora é a minha vez.']
 
+def _graphics_context(gl):
+    """EGL sem X11 no Linux, inclusive em contêineres sem GPU."""
+    import ctypes
+    import os
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return gl.create_standalone_context(require=330)
+    if not os.path.exists("/dev/dri"):
+        os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE","1")
+    os.environ.setdefault("EGL_PLATFORM","surfaceless")
+    # Os nomes de execução funcionam sem os links dos pacotes de desenvolvimento.
+    libraries={"libgl":"libGL.so.1","libegl":"libEGL.so.1"}
+    for name in libraries.values():
+        try:
+            ctypes.CDLL(name)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Não foi possível carregar {name}. Confira se packages.txt está "
+                "na raiz do projeto e se libgl1 e libegl1 foram instalados no servidor. "
+                f"Detalhes: {exc}"
+            ) from exc
+    try:
+        return gl.create_standalone_context(backend="egl",require=330,**libraries)
+    except Exception as exc:
+        raise RuntimeError(
+            "Falha ao iniciar EGL sem tela. Confira libegl-mesa0 e libgl1-mesa-dri "
+            f"no registro de instalação do Streamlit. Detalhes: {exc}"
+        ) from exc
+
+
 class Film:
     def __init__(self,w,h):
         import moderngl as gl
         self.w,self.h=w,h
-        try: ctx=gl.create_standalone_context(backend='egl')
-        except Exception: ctx=gl.create_standalone_context()
+        ctx=_graphics_context(gl)
         self.ctx=ctx
         self.fb=ctx.simple_framebuffer((w,h),components=4)
         self.fb.use()
