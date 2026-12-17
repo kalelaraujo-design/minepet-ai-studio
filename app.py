@@ -6058,6 +6058,7 @@ def interface6():
         volume = st.slider("Volume da trilha", 0.0, 1.0, .8, .05)
     settings = Settings(quality, duration, subtitles, dialogue, effects,
                         music, sfx, antialias, grain, transition, volume, **st.session_state["master19"],wide=st.session_state.get("format14","").startswith("YouTube"))
+    st.session_state["_minepet_active_settings"] = settings
     adventure_signature=hashlib.sha256(repr((project,settings)).encode()).hexdigest()
     if quality=="1080" or duration>=30:
         st.caption("Full HD e filmes longos podem demorar; em hospedagem gratuita, comece pelo modo de 540p por 15 segundos.")
@@ -207992,9 +207993,292 @@ qco2yuzb9teSwDCs3Pgfkkfw8QlGfwSe6Mxhn8CO6MxCFMiMKjMaq3wqcsRrGx3RrDE4LBjWNju
 jWEKVEEEakw1KFtBGt4LwJbraCNbmDNAi62JtGuaMQQJVm5gvGIIELN4LmMQQIWc0ZzRrBAhf/Z
 """.split())
 
+
+
+# ================================================================
+# 20. MINEPET WORKSPACE — biblioteca, backup, análise e recuperação
+# ================================================================
+
+def _minepet_story_report(text):
+    """Avaliação heurística local: não finge ser uma IA generativa."""
+    raw = str(text or "").strip()
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    words = re.findall(r"\b[\wÀ-ÿ'-]+\b", raw)
+    dialogue = [line for line in lines if re.match(r"^[^:]{1,24}:\s*.+", line)]
+    questions = sum("?" in line for line in lines)
+    exclamations = sum("!" in line for line in lines)
+    scene_marks = sum(bool(re.match(r"(?i)^cena\s*\d+", line)) for line in lines)
+    score = 0
+    score += min(25, len(lines) * 3)
+    score += min(20, len(dialogue) * 5)
+    score += min(15, questions * 5)
+    score += min(10, exclamations * 3)
+    score += 15 if len(words) >= 45 else round(len(words) / 3)
+    score += 15 if scene_marks >= 3 else min(15, scene_marks * 5)
+    score = max(0, min(100, score))
+    tips = []
+    if len(words) < 35:
+        tips.append("Desenvolva um pouco mais o conflito antes da resolução.")
+    if not dialogue:
+        tips.append("Inclua pelo menos uma fala curta para dar personalidade aos personagens.")
+    if questions == 0:
+        tips.append("Considere terminar uma cena com uma pergunta ou mistério.")
+    if len(lines) < 4:
+        tips.append("Divida a história em mais acontecimentos ou cenas.")
+    if not tips:
+        tips.append("Boa estrutura inicial. Revise a continuidade e se cada cena muda alguma coisa.")
+    return {
+        "score": score, "words": len(words), "lines": len(lines),
+        "dialogue": len(dialogue), "questions": questions,
+        "scene_marks": scene_marks, "tips": tips,
+    }
+
+
+def _minepet_restore_project(payload):
+    """Reconstrói apenas projetos do formato conhecido, validando os campos."""
+    if not isinstance(payload, dict) or payload.get("version") != "19.0":
+        raise ValueError("Backup incompatível. Importe um JSON exportado pelo Minepet AI Studio 19.")
+    project_data = payload.get("project")
+    settings_data = payload.get("settings", {})
+    if not isinstance(project_data, dict) or not isinstance(project_data.get("scenes"), list):
+        raise ValueError("O backup não contém uma lista válida de cenas.")
+    scene_fields = {field.name for field in dataclasses.fields(Scene)}
+    project_fields = {field.name for field in dataclasses.fields(Project)}
+    settings_fields = {field.name for field in dataclasses.fields(Settings)}
+    scenes = []
+    if not 1 <= len(project_data["scenes"]) <= 40:
+        raise ValueError("O projeto precisa ter entre 1 e 40 cenas.")
+    for item in project_data["scenes"]:
+        if not isinstance(item, dict):
+            raise ValueError("Uma das cenas do backup está inválida.")
+        scenes.append(Scene(**{k: v for k, v in item.items() if k in scene_fields}))
+    clean_project = {k: v for k, v in project_data.items() if k in project_fields and k != "scenes"}
+    clean_project["scenes"] = tuple(scenes)
+    if not all(k in clean_project for k in ("title", "hero", "costume", "idea", "seed")):
+        raise ValueError("O backup está sem informações essenciais do projeto.")
+    project = Project(**clean_project)
+    clean_settings = {k: v for k, v in settings_data.items() if k in settings_fields}
+    settings = Settings(**clean_settings)
+    return project, settings
+
+
+def _minepet_workspace():
+    """Ferramentas complementares exibidas na barra lateral do Streamlit."""
+    import streamlit as st
+    import datetime
+
+    state = st.session_state
+    with st.sidebar:
+        st.divider()
+        st.markdown("## ◈ Minepet Workspace")
+        st.caption("Ferramentas locais para organizar e revisar seus projetos.")
+
+        project = state.get("minepet6_project")
+        if project is not None:
+            settings = state.get("_minepet_active_settings", Settings())
+            report = _minepet_story_report(project.idea)
+            st.markdown("### Diagnóstico do roteiro")
+            st.metric("Estrutura narrativa", f'{report["score"]}/100')
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Palavras", report["words"])
+            c2.metric("Falas", report["dialogue"])
+            c3.metric("Cenas", len(project.scenes))
+            with st.expander("Sugestões de melhoria"):
+                for tip in report["tips"]:
+                    st.write("• " + tip)
+
+            st.markdown("### Biblioteca de versões")
+            state.setdefault("_minepet_versions", [])
+            if st.button("＋ Salvar versão atual", key="minepet_save_version", use_container_width=True):
+                snapshot = {
+                    "saved_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                    "title": project.title,
+                    "payload": project_to_json(project, settings),
+                }
+                state["_minepet_versions"].append(snapshot)
+                state["_minepet_versions"] = state["_minepet_versions"][-12:]
+                st.success("Versão salva nesta sessão.")
+            versions = state["_minepet_versions"]
+            if versions:
+                for idx, item in enumerate(reversed(versions), 1):
+                    st.caption(f'{idx}. {item["title"]} · {item["saved_at"]}')
+                latest = versions[-1]
+                st.download_button(
+                    "Baixar backup completo (.json)",
+                    latest["payload"],
+                    file_name="minepet_backup.json",
+                    mime="application/json",
+                    key="minepet_download_backup",
+                    use_container_width=True,
+                )
+            else:
+                st.caption("Salve uma versão para criar um ponto de restauração.")
+
+            st.markdown("### Importar projeto")
+            uploaded = st.file_uploader(
+                "Backup JSON do Minepet",
+                type=["json"],
+                key="minepet_import_file",
+                help="Use um arquivo exportado pelo próprio Minepet AI Studio.",
+            )
+            if uploaded is not None and st.button("Restaurar backup", key="minepet_restore_button", use_container_width=True):
+                try:
+                    data = json.loads(uploaded.getvalue().decode("utf-8"))
+                    restored, restored_settings = _minepet_restore_project(data)
+                    state["minepet6_project"] = restored
+                    state["_minepet_active_settings"] = restored_settings
+                    state["story12"] = restored.idea
+                    state["title13"] = restored.title
+                    state["destination15"] = "youtube"
+                    state["format14"] = "YouTube · 16:9" if restored_settings.wide else "Vertical · 9:16"
+                    state["model12"] = "Aventura"
+                    state["minepet6_revision"] = state.get("minepet6_revision", 0) + 1
+                    state.pop("minepet6_video", None)
+                    state.pop("rendered13", None)
+                    st.success("Backup restaurado. A tela será atualizada.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Não foi possível restaurar: {exc}")
+
+        else:
+            st.info("Monte um roteiro no editor para liberar a biblioteca, o diagnóstico e os backups.")
+            st.markdown("### Dicas rápidas")
+            st.write("• Separe acontecimentos em linhas ou cenas.")
+            st.write("• Use falas no formato `Personagem: texto`.")
+            st.write("• Faça cada cena acrescentar uma informação ou mudança.")
+            st.write("• Teste primeiro em 540p antes de exportar em Full HD.")
+
+        st.divider()
+        st.caption("Minepet AI Studio · motor procedural local · Workspace 20")
+
+
+_interface6_original = interface6
+
+def interface6():
+    """Mantém a interface original e acrescenta o Workspace."""
+    _interface6_original()
+    _minepet_workspace()
+
+
 if __name__ == "__main__":
     import sys
     if "--demo" in sys.argv or "--self-test" in sys.argv:
         cli()
     else:
         interface6()
+
+
+# ================================================================
+# MINEPET CONTENT EXPANSION 21 — 135 CENÁRIOS + 100 PERSONAGENS
+# Bibliotecas locais e assistentes editoriais por área.
+# ================================================================
+
+_MINEPET_SCENARIOS = {
+    "TikTok": [
+        "Quarto com iluminação RGB", "Rua movimentada à noite", "Praça ao pôr do sol", "Escola em dia de prova", "Quadra esportiva", "Loja de tecnologia", "Mercado cheio", "Ponto de ônibus chuvoso", "Praia em dia nublado", "Parque de diversões", "Cozinha em desafio culinário", "Estúdio de gravação", "Mesa de setup gamer", "Elevador misterioso", "Corredor de escola", "Biblioteca silenciosa", "Campo de futebol", "Shopping em horário de pico", "Academia de bairro", "Oficina de invenções", "Cidade em miniatura", "Cabana na floresta", "Acampamento sob estrelas", "Casa durante uma queda de energia", "Laboratório colorido", "Museu interativo", "Rua histórica", "Estação de trem", "Aeroporto movimentado", "Navio de passeio", "Trilha na montanha", "Cachoeira escondida", "Fazenda ao amanhecer", "Plantação vista de perto", "Feira de ciências", "Sala de troféus", "Arena de e-sports", "Loja de brinquedos", "Estúdio de podcast", "Café aconchegante", "Cidade futurista", "Portal de fantasia", "Mundo de doces", "Ilha tropical", "Deserto com miragem"
+    ],
+    "Histórias e curiosidades": [
+        "Biblioteca de livros proibidos", "Castelo sobre penhasco", "Vila medieval com neblina", "Templo escondido na selva", "Caverna de cristais luminosos", "Cidade subterrânea", "Observatório no alto da montanha", "Nave abandonada", "Estação espacial distante", "Planeta com dois sóis", "Floresta bioluminescente", "Pântano encantado", "Reino congelado", "Deserto de vidro", "Ruínas de civilização antiga", "Farol durante tempestade", "Mansão de relógios", "Museu de artefatos", "Laboratório secreto fictício", "Mercado de outro mundo", "Vila de pescadores", "Ilha que desaparece", "Ponte entre dimensões", "Torre de um mago", "Jardim de estátuas vivas", "Cidade no fundo do mar", "Vale dos dinossauros", "Savanna pré-histórica", "Expedição polar", "Acampamento arqueológico", "Sala de mapas antigos", "Arquivo de memórias", "Metrópole cyberpunk", "Colônia em Marte", "Estufa de plantas raras", "Cemitério de navios", "Montanhas flutuantes", "Catedral de luz", "Vila em looping temporal", "Estrada sem fim", "Hotel de viajantes do tempo", "Reino dos sonhos", "Dimensão de espelhos", "Mundo microscópico", "Planície de meteoros"
+    ],
+    "YouTube": [
+        "Estúdio de documentário", "Cidade vista por drone", "Sala de aula moderna", "Laboratório de experiências", "Fazenda tecnológica", "Plantação em diferentes estações", "Museu de história", "Centro de pesquisa", "Floresta tropical", "Pantanal ao amanhecer", "Cerrado na seca", "Rio em época de cheia", "Comunidade ribeirinha", "Centro histórico", "Bairro futurista", "Estação ferroviária", "Porto comercial", "Aeroporto internacional", "Oficina mecânica", "Cozinha profissional", "Estúdio musical", "Palco de show", "Arena esportiva", "Estádio lotado", "Quadra de campeonato", "Estúdio de games", "Sala de edição", "Set de entrevista", "Sala de podcast", "Biblioteca universitária", "Observatório astronômico", "Centro de inovação", "Usina de energia", "Parque eólico", "Estação de tratamento", "Construção sustentável", "Reserva ambiental", "Parque nacional", "Trilha ecológica", "Sítio arqueológico", "Navio de pesquisa", "Base polar", "Estação espacial", "Cidade histórica reconstruída", "Mundo de animação 3D"
+    ]
+}
+
+_MINEPET_CHARACTER_NAMES = [
+"Ayla","Bento","Cora","Davi","Elisa","Felipe","Gael","Helena","Ícaro","Jade","Kai","Luna","Maya","Noah","Olívia","Pedro","Ravi","Sofia","Theo","Valentina",
+"Alex","Bianca","Caio","Dora","Enzo","Flora","Guto","Hana","Ian","Joana","Kauã","Lia","Miguel","Nina","Otávio","Pietra","Ruan","Sara","Tomás","Yasmin",
+"Abel","Bruna","Cecília","Danilo","Esther","Frederico","Giovana","Heitor","Isis","Júlio","Kevin","Lorena","Marcelo","Nicole","Orion","Paula","Quésia","Rafael","Samuel","Talita",
+"Ariel","Breno","Clarice","Diego","Eduarda","Fábio","Graça","Hugo","Inês","Jonas","Kiara","Levi","Mirela","Nicolas","Olga","Pablo","Rebeca","Sandro","Tainá","Vicente",
+"Amora","Boris","Catarina","Dênis","Emanuel","Fiona","Guilherme","Hadassa","Iuri","Júlia","Lorenzo","Melissa","Natan","Priscila","Raul","Sol","Téo","Úrsula","Vitor","Zara"
+]
+_MINEPET_ARCHETYPES = [
+("Explorador", "curioso, observador e corajoso", "jaqueta de viagem e mochila", "descobrir lugares desconhecidos"),
+("Inventora", "criativa, lógica e persistente", "macacão com ferramentas", "construir soluções inesperadas"),
+("Repórter", "comunicativo, atento e questionador", "colete com câmera e microfone", "investigar fatos e entrevistar pessoas"),
+("Pesquisadora", "analítica, paciente e cuidadosa", "jaleco e caderno de campo", "explicar fenômenos com evidências"),
+("Atleta", "disciplinado, competitivo e leal", "uniforme esportivo", "superar desafios em equipe"),
+("Artista", "sensível, inventivo e expressivo", "roupas coloridas e estojo", "transformar ideias em arte"),
+("Guardião", "protetor, justo e estratégico", "armadura leve", "proteger uma comunidade"),
+("Viajante", "adaptável, gentil e aventureiro", "roupa prática e mapa", "conectar culturas e histórias"),
+("Cientista", "metódico, curioso e colaborativo", "óculos de proteção e jaleco", "testar hipóteses com segurança"),
+("Contador de histórias", "imaginativo, empático e eloquente", "casaco com símbolos", "reunir pessoas por narrativas")
+]
+
+def _minepet_character_library():
+    """Cria 100 fichas consistentes e distintas a partir de nomes e arquétipos."""
+    rows=[]
+    for i,name in enumerate(_MINEPET_CHARACTER_NAMES):
+        role,traits,costume,goal=_MINEPET_ARCHETYPES[i%len(_MINEPET_ARCHETYPES)]
+        palette=["azul-petróleo e dourado","verde-musgo e creme","vinho e prata","laranja e grafite","lilás e branco","turquesa e cobre","azul-noite e coral","terracota e bege","esmeralda e preto","rosa antigo e marinho"]
+        rows.append({"id":i+1,"name":name,"role":role,"traits":traits,"costume":costume,"goal":goal,"palette":palette[i%len(palette)],"origin":["cidade","campo","litoral","montanha","comunidade futurista"][i%5]})
+    return rows
+
+_MINEPET_CHARACTERS = _minepet_character_library()
+
+def _minepet_assistant_reply(area, brief, goal, style):
+    """Assistente editorial local: organiza ideias sem alegar consulta a modelo externo."""
+    brief=(brief or "").strip()
+    if not brief:
+        return "Escreva uma ideia, tema ou pergunta para eu ajudar a desenvolver."
+    words=[w.strip(".,!?;:").lower() for w in brief.split() if len(w)>4]
+    focus=", ".join(dict.fromkeys(words[:5])) or brief[:70]
+    if area=="TikTok":
+        return (f"**Conceito:** {brief}\n\n**Gancho (0–3s):** comece com uma pergunta ou imagem surpreendente sobre {focus}.\n\n"
+                f"**Desenvolvimento:** apresente 2 ou 3 momentos curtos, com cortes visuais e texto na tela.\n\n"
+                f"**Virada:** revele uma informação inesperada, sem exagerar fatos.\n\n**Final:** conclua com uma resposta clara e uma pergunta para estimular comentários.\n\n"
+                f"**Formato sugerido:** vertical 9:16, ritmo ágil, legendas grandes e duração ajustada ao tema.\n\n**Objetivo:** {goal or 'reter a atenção e entregar uma ideia completa'}. **Estilo:** {style}.")
+    if area=="Histórias e curiosidades":
+        return (f"**Premissa:** {brief}\n\n**Abertura:** apresente o lugar, o personagem principal e uma pergunta central.\n\n"
+                f"**Construção:** divida em 5 atos: apresentação, descoberta, complicação, decisão e consequência.\n\n"
+                f"**Personagens:** protagonista com objetivo claro, aliado com habilidade complementar e obstáculo com motivação compreensível.\n\n"
+                f"**Cenas:** alterne planos abertos para situar o ambiente e closes para emoções e pistas.\n\n"
+                f"**Fechamento:** resolva o conflito e deixe uma curiosidade ou gancho coerente.\n\n**Objetivo:** {goal or 'contar uma história envolvente'}. **Estilo:** {style}.")
+    return (f"**Tema do vídeo:** {brief}\n\n**Estrutura sugerida:** introdução com promessa clara; 3 a 5 capítulos com exemplos; resumo final e conclusão.\n\n"
+            f"**Recursos visuais:** mapas, títulos de capítulo, imagens de apoio, gráficos simples e cenas de contexto.\n\n"
+            f"**Rigor:** diferencie fatos confirmados de hipóteses; indique fontes na descrição quando tratar de informação factual.\n\n"
+            f"**Formato:** planeje uma versão longa e extraia trechos verticais para Shorts.\n\n**Objetivo:** {goal or 'informar e manter clareza'}. **Estilo:** {style}.")
+
+def _minepet_content_expansion():
+    import streamlit as st
+    st.divider()
+    st.header("🌎 Minepet Content Universe")
+    st.caption("Bibliotecas ampliadas e três assistentes editoriais. Os assistentes abaixo funcionam localmente com modelos de estrutura; não fazem pesquisa na internet nem chamam um LLM externo.")
+    tabs=st.tabs(["📱 TikTok", "📚 Histórias e curiosidades", "▶️ YouTube", "🧑‍🤝‍🧑 Personagens"])
+    areas=["TikTok","Histórias e curiosidades","YouTube"]
+    for tab,area in zip(tabs[:3],areas):
+        with tab:
+            st.subheader(f"Biblioteca de {area}")
+            st.metric("Cenários disponíveis nesta expansão",len(_MINEPET_SCENARIOS[area]))
+            chosen=st.selectbox("Escolha um cenário",_MINEPET_SCENARIOS[area],key=f"minepet_scene_{area}")
+            st.info(f"Cenário selecionado: **{chosen}**. Use-o como ambiente de referência no roteiro e na descrição das cenas.")
+            with st.expander("Ver os 45 cenários"):
+                for n,place in enumerate(_MINEPET_SCENARIOS[area],1):
+                    st.write(f"{n:02d}. {place}")
+            st.markdown("#### 🤖 Assistente de criação")
+            brief=st.text_area("Conte sua ideia ou tema",key=f"minepet_brief_{area}",height=100,placeholder="Ex.: 5 curiosidades surpreendentes sobre o Pantanal...")
+            goal=st.text_input("O que você quer alcançar?",key=f"minepet_goal_{area}",placeholder="Ex.: explicar, divertir, emocionar...")
+            style=st.selectbox("Estilo",["Cinematográfico","Documental","Divertido","Suspense leve","Educativo","Aventura"],key=f"minepet_style_{area}")
+            if st.button("✨ Pedir ajuda ao assistente",key=f"minepet_help_{area}",type="primary"):
+                st.session_state[f"minepet_reply_{area}"]=_minepet_assistant_reply(area,brief,goal,style)
+            if st.session_state.get(f"minepet_reply_{area}"):
+                st.markdown(st.session_state[f"minepet_reply_{area}"])
+                st.download_button("Baixar planejamento",st.session_state[f"minepet_reply_{area}"],file_name=f"planejamento_{area.lower().replace(' ','_')}.md",mime="text/markdown",key=f"minepet_dl_{area}")
+    with tabs[3]:
+        st.subheader("Elenco expandido")
+        st.metric("Personagens novos",len(_MINEPET_CHARACTERS))
+        query=st.text_input("Buscar personagem por nome ou função",key="minepet_character_search")
+        filtered=[c for c in _MINEPET_CHARACTERS if query.lower() in (c['name']+' '+c['role']+' '+c['traits']).lower()] if query else _MINEPET_CHARACTERS
+        st.caption(f"Exibindo {len(filtered)} de 100 personagens.")
+        for c in filtered:
+            with st.expander(f"{c['id']:03d} · {c['name']} — {c['role']}"):
+                st.write(f"**Personalidade:** {c['traits']}")
+                st.write(f"**Visual:** {c['costume']}; paleta {c['palette']}.")
+                st.write(f"**Origem:** {c['origin']}. **Objetivo:** {c['goal']}.")
+        st.download_button("Baixar elenco completo (JSON)",json.dumps(_MINEPET_CHARACTERS,ensure_ascii=False,indent=2),file_name="minepet_100_personagens.json",mime="application/json")
+
+_interface6_expansion_base = interface6
+
+def interface6():
+    _interface6_expansion_base()
+    _minepet_content_expansion()
