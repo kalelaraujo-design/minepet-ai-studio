@@ -140,6 +140,54 @@ def draft(hero,friend,place,goal,problem,ending,genre):
         f"{hero} e {friend} decidiram agir juntos.",sentence(ending)])
 
 
+def expand_story(story,seconds,magic):
+    """Oferece uma sequência de ficção para revisão, sem alterar as falas originais."""
+    rows=story.strip().splitlines()
+    if not rows:return story
+    steps=[
+        "Uma luz azul piscou três vezes.",
+        "Uma sombra atravessou o caminho.",
+        "Alguém correu atrás dela.",
+        "A luz parou bem perto do chão.",
+        "Uma pequena silhueta saltou para o lado.",
+        "Era uma pista! Mas quem a deixara ali?",
+        "Um sinal surgiu e sumiu num piscar.",
+        "Uma voz pediu ajuda bem baixinho.",
+        "A sombra se aproximou outra vez.",
+        "Desta vez, ela apontou para o alto.",
+        "Um brilho dourado cortou a escuridão.",
+        "Por um segundo, tudo ficou imóvel.",
+        "Então, o chão começou a tremer.",
+        "Uma fresta se abriu sob a luz.",
+        "Do outro lado, havia um aviso.",
+        "Restavam apenas alguns segundos.",
+        "Uma contagem começou no escuro.",
+        "A sombra se abaixou e esperou.",
+        "No último instante, uma mão surgiu.",
+        "A mão tocou o ponto de luz.",
+        "O chão parou de tremer.",
+        "Uma risada quebrou o silêncio.",
+        "A sombra dançou de alegria.",
+        "A luz azul se apagou devagar."
+    ]
+    if magic:
+        steps[3]="Um cristal flutuava sobre a praça."
+        steps[6]="O guardião invocou sete gemas."
+        steps[8]="A multidão acompanhou cada gesto."
+        steps[10]="Uma onda de energia varreu a praça."
+        steps[14]="O cristal começou a rachar."
+    budget=round(seconds*1.70)-len(story.split())
+    extra=[]
+    for line in steps:
+        if line in story:continue
+        if budget<len(line.split()):break
+        extra.append(line)
+        budget-=len(line.split())
+    at=max(1,len(rows)//2)
+    while at<len(rows) and rows[at-1].strip().endswith("]"):at+=1
+    return "\n".join(rows[:at]+extra+rows[at:])
+
+
 def schedule(samples,rows,seconds,fps,rate=22050):
     # Reserva toda a fala antes de repartir o tempo restante por peso do texto.
     if not 15<=seconds<=180: raise ValueError("Escolha de 15 a 180 segundos.")
@@ -199,10 +247,14 @@ def editor(st,models,examples,tips):
     button[kind="primary"]{background-color:#6741c8;border-color:#6741c8;color:white;border-radius:12px}
     div[data-testid="stTextArea"] textarea{line-height:1.65}
     </style>
-    <div class="mp-head"><b>◈ &nbsp; MINEPET &nbsp; / &nbsp; AI STUDIO &nbsp; 13</b>
+    <div class="mp-head"><b>◈ &nbsp; MINEPET &nbsp; / &nbsp; AI STUDIO &nbsp; 14</b>
     <h1>Estúdio de histórias</h1><p>Escreva o roteiro, escolha as cenas e monte seu vídeo.</p>
     <div class="mp-film"><div>▶</div></div></div>""")
     st.subheader("01   Modelo e duração")
+    st.selectbox("Formato",["Vertical · 9:16","YouTube · 16:9"],key="format14")
+    if st.selectbox("Tipo de projeto",["Histórias animadas","Curiosidades e história"],key="kind14")=="Curiosidades e história":
+        return "documentary",0,""
+    st.caption("A montagem cria movimentos e novos planos a cada 4 segundos ou menos, mantendo a duração das falas.")
     gallery=Path(__file__).with_name("Modelos.jpg")
     if gallery.exists():st.image(str(gallery),width="stretch")
     mode=st.radio("Modelo de vídeo",models,horizontal=True,key="model12")
@@ -267,7 +319,14 @@ def editor(st,models,examples,tips):
     if index<3 and estimate>seconds:
         st.warning("A narração pode ultrapassar o tempo. Aumente a duração ou encurte o texto antes de exportar.")
     if index<3 and estimate<seconds*.43:
-        st.info("O texto é curto para esse tempo. Os planos ficarão mais longos, com pausas entre as falas.")
+        st.info("O texto é curto para esse tempo. Haverá novos movimentos, mas podem sobrar pausas na narração. Acrescente falas para preencher o tempo.")
+    if index<3 and estimate<seconds*.75:
+        expanded=expand_story(story,seconds,index==0)
+        if expanded!=story.strip() and len(expanded)<=LIMIT:
+            with st.expander("Ampliar a história com uma sequência de mistério"):
+                st.caption("Sugestão de ficção pronta para editar. Revise a sequência antes de usar.")
+                st.text(expanded)
+                st.button("Usar versão ampliada",on_click=load_story,args=(expanded,title))
     a,b=st.columns(2)
     a.download_button("Baixar roteiro em Word",word(title,story,mode,seconds),"roteiro.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",width="stretch")

@@ -289,16 +289,28 @@ class Scene:
         surge=shot in (4,5)
         yaw=pi if shot in (0,2) else -.17+.18*u
         body=pose(-.82*(1-u*.3) if shot==0 else 0,.04*sin(3*t),-.36 if shot==2 else .17,yaw)
+        stride=sin(u*6*pi) if shot==9 else 0
+        jump=max(0,1-((u-.5)*2.55)**2) if shot==10 else 0
+        if shot==9: body=pose(-1.6+3.2*u,.09*abs(stride),.17,1.14)
+        if shot==10: body=pose(.5-u,1.25*jump,.17,yaw)
+        if shot==11:
+            for j in range(7):
+                a=j*2*pi/7+t*2
+                self.add(body,(2*cos(a),.75+3*u+.34*sin(3*a),2*sin(a)),(.32,.68,.32),'66ffff','gem',(0,a,.15),1.6)
         skin='f5b389'
         def part(p,s,col,k='soft',rot=(0,0,0),glow=0):
             self.add(body,p,s,col,k,rot,glow)
         for sign in (-1,1):
-            part((sign*.335,.6,0),(.645,1.25,.66),'172344')
-            part((sign*.335,.14,.07),(.66,.3,.86),'141324')
+            leg=body@pose(sign*.335,1.23,0,0,sign*.59*stride+.45*jump)
+            self.add(leg,(0,-.63,0),(.645,1.25,.66),'172344','soft')
+            self.add(leg,(0,-1.09,.07),(.66,.3,.86),'141324','soft')
         part((0,1.86,0),(1.39,1.48,.78),shirt)
         part((0,1.89,.402),(.045,1.26,.02),'121532')
         for s in (-1,1):
             arm=body@pose(s*1.01,2.39,0,-.51 if shot==2 and s==1 else 0,-1.71*min(1,u*1.72) if shot==2 and s==1 else -.08,s*(.09+(.41+.12*sin(4*t) if surge else .05)))
+            if shot in (9,10,11):
+                lift=1.8*jump if shot==10 else 1.58*sin(pi*u) if shot==11 else .06
+                arm=body@pose(s*1.01,2.39,0,0,-s*.6*stride,s*(.14+lift))
             self.add(arm,(0,-.53,0),(.625,1.47,.76),shirt,'soft')
             for y in (-.65,-.83): self.add(arm,(0,y,0),(.635,.092,.77),'dddaf5','soft')
             self.add(arm,(0,-1.37,0),(.59,.36,.67),skin,'soft')
@@ -370,7 +382,7 @@ class Scene:
                         self.link(center,last,p,.008,'eeeaff',1.8)
                 last=p
 
-SHOTS=['Praça flutuante','Retrato','O toque','Cristal','Despertar','Olhar final','A inventora','O guardião','Plateia']
+SHOTS=['Praça flutuante','Retrato','O toque','Cristal','Despertar','Olhar final','A inventora','O guardião','Plateia','Travessia','Salto','Invocação']
 LINES=['Todos esperavam um sinal.','Ninguém apostou em mim.','Toquei o cristal.','A cidade inteira tremeu.','O céu se abriu!','Agora é a minha vez.']
 
 def _graphics_context(gl):
@@ -459,9 +471,13 @@ class Film:
             ((-.7+u*.97,2.06+.28*u,4.23-u*.64),(0,3.13,0),60),
             ((2.32+.32*u,2.19,-1.25-.53*u),(3.85,2.36,-4.76),54),
             ((-2.14-.31*u,2.09,-.91-.38*u),(-3.85,2.73,-4.76),60),
-            ((1.65+u*.57,2.95,.55),(3.66,2.31,-4.55),89)
+            ((1.65+u*.57,2.95,.55),(3.66,2.31,-4.55),89),
+            ((1,2.4,5.8),(-1+2*u,1.75,0),64),
+            ((1-u,1.55,5.9),(0,2.3,0),68),
+            ((2-4*u,3.6,5.85),(0,1.94,0),75)
         ][shot]
         vp=camera(eye,target,angle)
+        if self.w>self.h:vp[0]*=(9/16)**2
         pr=self.program
         pr['vp'].write(vp.T.astype('f').tobytes())
         pr['eye'].value=eye
@@ -534,6 +550,9 @@ def finish(img,text,u,shot):
     if shot==3 and u>.88:
         img=Image.blend(img,Image.new('RGB',img.size,'#cfeeff'),.85*((u-.88)/.12)**2)
     if not text: return img
+    if w>h:
+        from cinema import lower
+        return lower(img,text)
     d=ImageDraw.Draw(img)
     words=text.strip().upper().split()
     if not words:return img

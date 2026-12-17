@@ -1,8 +1,10 @@
-"""Minepet AI Studio 13.0 — renderização procedural cinematográfica.
+"""Minepet AI Studio 14.0 — renderização procedural cinematográfica.
 Execute com: streamlit run app.py
 Teste local: python app.py --demo teste.mp4 --quality 720
 """
 import roteiros as rt
+import cinema as cine
+from PIL import ImageOps
 import argparse
 import functools
 import math
@@ -628,6 +630,11 @@ class Settings:
     environments: tuple = ()
     themes: tuple = ()
     school_shots: tuple = ()
+    wide: bool = False
+
+    @property
+    def output(self):
+        return (self.height,self.width) if self.wide else (self.width,self.height)
 
     @property
     def width(self):
@@ -873,7 +880,7 @@ def get_moment(frame_index, scenes, settings, cuts=None):
 
 def project_to_json(project, settings):
     payload = {
-        "version": "13.0",
+        "version": "14.0",
         "project": asdict(project),
         "settings": asdict(settings),
     }
@@ -1707,6 +1714,7 @@ def transition_frame(img, scene, moment, settings):
 def render_frame(project, settings, frame_index, cuts=None, preview=False):
     moment = get_moment(frame_index, project.scenes, settings, cuts)
     scene = project.scenes[moment.index]
+    scene,moment=cine.adventure(scene,moment,settings.fps)
     out_w, out_h = settings.width, settings.height
     # Antialiasing opcional: rasteriza elementos até 1,33x maiores e
     # reduz com Lanczos. Em Full HD limita-se a 1080 para economizar RAM.
@@ -1736,11 +1744,15 @@ def render_frame(project, settings, frame_index, cuts=None, preview=False):
     hero_center = next((p.x for p in poses if p.role == "hero"), None)
     img = camera_transform(img, scene, moment, hero_center)
     img = finish_image(img, scene.mood, settings.grain, project.seed)
-    img = text_overlay(img, scene, project, moment, settings)
-    img = title_card(img, project, moment)
+    if not settings.wide: img = text_overlay(img, scene, project, moment, settings)
+    img = title_card(img, project, get_moment(frame_index, project.scenes, settings, cuts))
     img = transition_frame(img, scene, moment, settings)
     if img.size != (out_w, out_h):
         img = img.resize((out_w, out_h), Image.Resampling.LANCZOS)
+    if settings.wide:
+        line=scene.caption if settings.subtitles else ""
+        if settings.dialogue and scene.dialogue:line+="\n"+scene.speaker+" — "+scene.dialogue
+        return cine.spread(img,WORLD_LABELS[scene.world],line,frame_index/settings.total,moment.index+1)
     return img
 
 
@@ -1852,7 +1864,7 @@ def synthesize_score(path, project, settings, cuts=None):
 # ================================================================
 
 def ffmpeg_args(destination, settings, audio_path=None):
-    width, height = settings.width, settings.height
+    width, height = settings.output
     crf = PROFILES[settings.quality][3]
     command = [
         ffmpeg_binary(), "-hide_banner", "-loglevel", "error", "-y",
@@ -1918,7 +1930,7 @@ def render_project(destination, project, settings, progress=None):
 
 def thumbnail(project, settings, scene_index, fraction=.55):
     # Prévia leve: tamanho menor, mesmo enquadramento, mesmos efeitos.
-    quick = Settings(
+    quick = Settings(wide=settings.wide,
         quality="540",
         duration=settings.duration,
         subtitles=settings.subtitles,
@@ -2171,10 +2183,13 @@ def pov_frame(settings,i,lines,choices):
     t=i/settings.fps
     idx=min(5,int(i*6/settings.total))
     u=i*6/settings.total-idx
+    k,u,count=cine.beat(u,settings.duration/6)
     shot=POV[settings.school_shots[idx] if settings.school_shots else idx][0]
     w,h=settings.width,settings.height
     img=Image.new("RGB",(w,h))
     c=Canvas(img)
+    final=idx==5 and k==count-1
+    if (k or idx==5) and not final:shot=POV[(idx+k)%5][0]
     alarm=school(c,shot,u,t)
     pov_hands(c,shot,u,t)
     img=img.transform(img.size,Image.Transform.MESH,lens(w,h),Image.Resampling.BILINEAR)
@@ -2182,7 +2197,7 @@ def pov_frame(settings,i,lines,choices):
         img=Image.blend(img,Image.new("RGB",img.size,(87,13,28)),.12+.09*math.sin(t*5))
     img=Image.composite(Image.new("RGB",img.size,(14,12,29)),img,vignette(w,h))
     if settings.environments: img=rt.ambience(img,*settings.environments[idx],t)
-    if idx==5:
+    if final:
         img=Image.blend(img,Image.new("RGB",img.size,(9,12,30)),.55)
     c=Canvas(img)
     def label(txt,y,size,color):
@@ -2191,15 +2206,16 @@ def pov_frame(settings,i,lines,choices):
             if len(parts)<=2: break
         for j,line in enumerate(parts):
             c.text((349,y+(j-(len(parts)-1)/2)*sz*1.19),line,sz,color,4)
-    if idx==5:
+    if final:
         label(lines[idx],392,54,"white")
         for j,(name,col) in enumerate(zip(choices,["#156483","#bf402c"])):
             y=583+j*155+46*(1-smooth(u*6-j*.65))
             c.rect((43,y-65,655,y+65),col,INK,5,25)
             label(name,y,38,"white")
         label("Comente A ou B",905,37,"#ffcf54")
-    elif settings.subtitles:
+    elif settings.subtitles and not settings.wide:
         label(lines[idx],955 if idx==2 else 875,39,"#ffe18a")
+    if settings.wide:return cine.spread(img,"Suspense escolar",lines[idx] if settings.subtitles else "",i/settings.total,idx+1)
     return img
 
 
@@ -2309,7 +2325,7 @@ def school_ui(st,story):
     if voice:
         st.audio(voice.getvalue(),format=voice.type)
         st.caption("A gravação é cortada no fim do vídeo. Se for mais curta, o restante fica sem voz.")
-    settings=Settings(quality=quality,duration=duration,subtitles=captions,sfx=sound,school_shots=tuple(school_shots),environments=tuple(environments))
+    settings=Settings(wide=st.session_state.get("format14","").startswith("YouTube"),quality=quality,duration=duration,subtitles=captions,sfx=sound,school_shots=tuple(school_shots),environments=tuple(environments))
     selected=st.selectbox("Prévia",range(6),format_func=lambda i:POV[i][0])
     st.image(pov_frame(settings,round((selected+.64)*settings.total/6),lines,choices),width=270)
     srt="\n\n".join(f"{i+1}\n{srt_time(i*duration/6)} --> {srt_time((i+1)*duration/6)}\n{line}" for i,line in enumerate(lines) if line)
@@ -2448,7 +2464,7 @@ def cast8(names):
     return people
 
 
-def character8(c,person,x,y,k,t,look,active,mouth,idx,emotion):
+def character8(c,person,x,y,k,t,look,active,mouth,idx,emotion,action=0):
     """Rig com pivôs locais para cabeça, cotovelos, olhos e acessórios."""
     from PIL.ImageColor import getrgb
     sin,cos=math.sin,math.cos
@@ -2479,7 +2495,7 @@ def character8(c,person,x,y,k,t,look,active,mouth,idx,emotion):
     oval(0,323,117,16,"#36263f",None)
     for side in (-1,1):
         a=side*32
-        foot=310+(base-y)/k
+        foot=310+(base-y)/k-(42*max(0,side*sin(9*t)) if action%6==1 else 0)
         stroke([(a,173),(a*1.2,237),(a*1.39,foot-7)],navy,46)
         line([(a+12,200),(a*1.39+12,foot-25)],"#48436b",6)
         box(a*1.5-36,foot-26,72,38,shirt,17)
@@ -2497,7 +2513,9 @@ def character8(c,person,x,y,k,t,look,active,mouth,idx,emotion):
             box(s*49-9,108,18,15,"#ffce70",3)
         raised=active and s==(1 if look>=0 else -1)
         f=.78+.16*sin(5*t) if raised else .04+.025*sin(phase)
-        elbow=(s*(82+14*f),114)
+        if action:
+            f=(.45+.42*s*sin(8*t),1.32,.89 if s>0 else 0,.15,1.15+.23*sin(t*5),.65+.54*s*cos(4*t))[ (action-1)%6 ]
+        elbow=(s*(82+14*f),114-38*f)
         hand=(s*(83+45*f),171-132*f)
         stroke([(s*65,58),elbow,hand],shirt,36)
         line([(s*75,61),(s*(91+14*f),109)],light,5)
@@ -2660,7 +2678,7 @@ Lia: Olha o reflexo no vidro!
 O céu inteiro virou um mapa."""
 
 
-def cube_actor(c,person,x,y,k,t,look,active,mouth,idx,emotion):
+def cube_actor(c,person,x,y,k,t,look,active,mouth,idx,emotion,action=0):
     skin,hair,shirt=[getrgb(person[a]) for a in ("skin","hair","shirt")]
     style=person["style"]
     gear=person["gear"]
@@ -2679,7 +2697,7 @@ def cube_actor(c,person,x,y,k,t,look,active,mouth,idx,emotion):
             c.rect((x+a*k,y+b*k,x+(a+w)*k,y+(b+h)*k),color,edge,2*k)
     box(-94,308,196,19,(41,29,56))
     for s in (-1,1):
-        a=s*34-28
+        a=s*34-28+(s*14*math.sin(9*t) if action%6==1 else 0)
         box(a,151,53,148,(50,52,85),12)
         box(a+6,219,40,17,(66,70,105))
         box(a-6,284,62,32,shirt,10)
@@ -2699,6 +2717,7 @@ def cube_actor(c,person,x,y,k,t,look,active,mouth,idx,emotion):
             box(s*41-11,38,15,95,(105,38,58))
             box(s*41-12,99,17,13,gold)
         up=active and s==(1 if look>=0 else -1)
+        if action:up=action%6 in (2,5) or (action%6==3 and s==1) or (action%6 in (0,1) and s*math.sin(t*6)>0)
         box(a,42,42,67,shirt,10)
         box(a,80,42,16,dark)
         if up:
@@ -3139,7 +3158,8 @@ def blue_trail9(c,t,u,cubes):
             else: c.ellipse(box,col)
 
 
-def frame8(settings,row,cast,t,u,mouth,number,prop,aa=False,progress=0):
+def frame8(settings,row,cast,t,u,mouth,number,prop,aa=False,progress=0,beat_id=0,line_progress=None):
+    line_progress=u if line_progress is None else line_progress
     place,speaker,text=row
     names=list(cast)
     focus=names.index(speaker) if speaker else -1
@@ -3173,14 +3193,22 @@ def frame8(settings,row,cast,t,u,mouth,number,prop,aa=False,progress=0):
             group.append((i,106+508*side,650,.688))
         direction=1 if number%2 else -1
         group.append((focus,360+direction*(18-32*smooth(u)),570,1.19+.064*smooth(u)))
+    action=normalize_text(text)
+    first=next((j for j,terms in enumerate((("caminhou","correu","atravessou","andou"),("saltou","pulou","salto"),("aproximou","olhou"),("abaixou","escondeu"),("brilhou","invocou"),("dancou","girou")),1) if any(v in action for v in terms)),0)
+    beat_id+=first
+    group=cine.pose(group,beat_id,u)
+    if settings.wide:
+        img=ImageOps.fit(img,(h,w),centering=(.5,.5))
+        c=Canvas(img)
+        group=[(i,x,y*.36+7,k*.39) for i,x,y,k in group]
     for i,x,y,k in group:
         on=i==focus
         gaze=(1 if number%2 else -1)*.68 if on else (360-x)/295
         draw_actor=cube_actor if settings.cubes else character8
-        draw_actor(c,cast[names[i]],x,y,k,t,gaze,on,mouth if on else 0,i,any(ch in text for ch in "?!"))
+        draw_actor(c,cast[names[i]],x,y,k,t,gaze,on,mouth if on else 0,i,any(ch in text for ch in "?!"),beat_id)
     if prop:
         x=360+58*math.sin(t*1.65)
-        y=222+28*math.cos(t*2.6)
+        y=55+8*math.cos(t*2.6) if settings.wide else 222+28*math.cos(t*2.6)
         if prop=="Estrela":
             pts=[]
             for j in range(10):
@@ -3198,12 +3226,21 @@ def frame8(settings,row,cast,t,u,mouth,number,prop,aa=False,progress=0):
         else:
             draw_crystal(c,x,y,48,t,(97,233,255))
         img=gradient_glow(img,x,y,152,(255,190,63) if prop=="Estrela" else (85,190,255),125)
+    if settings.wide:
+        if aa:img=img.resize(settings.output,Image.Resampling.LANCZOS)
+        if settings.environments:img=rt.ambience(img,*settings.environments[number],t)
+        if settings.words and settings.subtitles and text.split():
+            words=text.upper().split()
+            cine.letter(img,words[min(int(line_progress*len(words)),len(words)-1)],img.width*.5,img.height*.086,img.width*.55,img.height*.054,"#ffdc49",stroke=3)
+        if settings.stars:
+            cine.letter(img,"★"*math.ceil(progress*5),img.width*.88,img.height*.08,img.width*.19,img.height*.043,"#ffdc49",stroke=2)
+        return cine.lower(img,((speaker+" — " if speaker else "")+text) if settings.subtitles else "")
     if aa: img=img.resize((settings.width,settings.height),Image.Resampling.LANCZOS)
     c=Canvas(img)
     if settings.environments:
         img=rt.ambience(img,*settings.environments[number],t)
         c=Canvas(img)
-    titles9(c,settings,text,u,progress)
+    titles9(c,settings,text,line_progress,progress)
     if settings.subtitles:
         lines,size=fit_lines(c,text,39,572,3,23)
         top=1035-len(lines)*size*.62
@@ -3279,10 +3316,18 @@ def movie8(target,rows,cast,settings,auto=True,recordings=None,prop=None,progres
         args[args.index("-crf")+1]="16"
         with subprocess.Popen(args,stdin=subprocess.PIPE,stderr=log) as proc:
             try:
+                part=-1
+                previous=None
                 for i,level in enumerate(face):
                     n=bisect.bisect_right(cuts,i)-1
                     u=(i-cuts[n])/(cuts[n+1]-cuts[n])
-                    image=renderer(n,i/settings.fps,u,level) if renderer else frame8(settings,rows[n],cast,i/settings.fps,u,level,n,prop,settings.antialias,(i+1)/len(face))
+                    line_progress=u
+                    k,u,_=cine.beat(u,(cuts[n+1]-cuts[n])/settings.fps)
+                    if previous!=(n,k):
+                        part+=1
+                        previous=n,k
+                    image=renderer(n,i/settings.fps,u,level,k,part) if renderer else frame8(settings,rows[n],cast,i/settings.fps,u,level,n,prop,settings.antialias,(i+1)/len(face),k,line_progress)
+                    if image.size!=settings.output or image.mode!="RGB":raise ValueError("Quadro incompatível com a saída")
                     proc.stdin.write(image.tobytes())
                     if progress and i%10==0: progress(i/len(face))
                 proc.stdin.close()
@@ -3346,13 +3391,13 @@ def studio8(st,story,style):
                      format_func=lambda i:f"{i+1} · {rows[i][1] or 'Narração'} — {rows[i][2][:45]}")
     obj=None if prop=="Nenhum" else prop
     for col,look in zip(st.columns(2),STYLE9):
-        cfg=Settings(quality="540",environments=tuple(environments),cubes=look=="Blocos",stars=stars,words=words,subtitles=captions)
+        cfg=Settings(wide=st.session_state.get("format14","").startswith("YouTube"),quality="540",environments=tuple(environments),cubes=look=="Blocos",stars=stars,words=words,subtitles=captions)
         preview=frame8(cfg,rows[idx],cast,1.4,.5,.59,idx,obj,True,(idx+.5)/len(rows))
         col.image(preview,caption=look+(" · selecionado" if look==style else ""),width="stretch")
     quality=st.selectbox("Qualidade",list(PROFILES),index=1,
-        format_func=lambda q:f"{q} × {PROFILES[q][1]} · {PROFILES[q][2]} fps")
+        format_func=lambda q:f"{q}p · {PROFILES[q][2]} fps")
     aa=st.checkbox("Suavizar contornos com renderização ampliada",True,help="Desative para exportar mais rápido.")
-    config=Settings(quality=quality,duration=st.session_state["length13"],environments=tuple(environments),antialias=aa,subtitles=captions,music=music,cubes=style=="Blocos",stars=stars,words=words)
+    config=Settings(wide=st.session_state.get("format14","").startswith("YouTube"),quality=quality,duration=st.session_state["length13"],environments=tuple(environments),antialias=aa,subtitles=captions,music=music,cubes=style=="Blocos",stars=stars,words=words)
     digest=hashlib.sha256(repr((rows,cast,obj,auto,config)).encode())
     for i,data in recordings.items():
         digest.update(bytes([i]))
@@ -3422,6 +3467,9 @@ def suggest12(segments,roles):
         if who:
             shot=roles[who]
             if shot==1 and i==len(segments)-1: shot=5
+        elif any(w in text for w in ("saltou","pulou","salto","pular")):shot=10
+        elif any(w in text for w in ("andou","caminhou","atravessou","avancou","correu")):shot=9
+        elif any(w in text for w in ("invocou","conjurou","gemas")):shot=11
         elif any(w in text for w in ("multida","pessoas","plateia","todos","publico")): shot=8
         elif "toc" in text or "mao" in text: shot=2
         elif any(w in text for w in ("energia","despert","poder","transform","raio")): shot=4
@@ -3440,10 +3488,10 @@ def movie11(target,plans,lines,settings,shirt,scarf,auto=True,progress=None,spea
     if len(speakers)!=len(lines):raise ValueError("Confira a quantidade de falas.")
     rows=[("sky",who,line) for who,line in zip(speakers,lines)]
     cast={n:{"voice":(voices or {}).get(n,2)} for n in speakers if n}
-    film=Film(settings.width,settings.height)
+    film=Film(*settings.output)
     try:
-        def render(n,t,u,level):
-            shot=plans[n]
+        def render(n,t,u,level,k,part):
+            shot=cine.shot_for(plans[n],n,k)
             image=film.render(shot,t,u,level if shot in (1,5,6,7) else 0,shirt,scarf,settings.themes[n] if settings.themes else 0)
             if settings.environments: image=rt.ambience(image,*settings.environments[n],t)
             return finish(image,lines[n] if settings.subtitles else "",u,shot)
@@ -3502,12 +3550,12 @@ def studio11(st,story):
     music=st.checkbox("Trilha instrumental",True)
     captions=st.checkbox("Legendas em destaque",True)
     quality=st.selectbox("Resolução do vídeo",list(PROFILES),index=1,format_func=lambda k:k+"p")
-    cfg=Settings(quality=quality,duration=st.session_state["length13"],themes=tuple(themes),environments=tuple(environments),music=music,subtitles=captions)
+    cfg=Settings(wide=st.session_state.get("format14","").startswith("YouTube"),quality=quality,duration=st.session_state["length13"],themes=tuple(themes),environments=tuple(environments),music=music,subtitles=captions)
     idx=st.selectbox("Prévia",range(len(lines)),format_func=lambda i:f"{i+1} · {SHOTS[plans[i]]}")
     signature=hashlib.sha256(repr((plans,segments,voices,shirt,scarf,auto,cfg)).encode()).hexdigest()
     try:
         if st.button("Ver plano 3D"):
-            film=Film(540,960)
+            film=Film(960,540) if cfg.wide else Film(540,960)
             try:
                 image=film.render(plans[idx],1.1,.55,0,shirt,scarf,themes[idx])
                 image=rt.ambience(image,*environments[idx],1.1)
@@ -3534,11 +3582,12 @@ def interface6():
     import streamlit as st
 
     st.set_page_config(
-        page_title="Minepet AI Studio 13.0",
+        page_title="Minepet AI Studio 14.0",
         page_icon="🎬",
         layout="centered",
     )
     mode,duration,story=rt.editor(st,MODELS12,EXAMPLES12,HELP12)
+    if mode=="documentary": return cine.facts_ui(st,rt,Settings,movie8,PROFILES)
     if not story.strip(): return
     if mode=="Fantasia 3D": return studio11(st,story)
     if mode in STYLE9: return studio8(st,story,mode)
@@ -3592,7 +3641,7 @@ def interface6():
         transition = pick(st, "Transição", {"dissolve":"Suave", "cut":"Corte direto", "flash":"Flash de energia"}, "dissolve", "transition6")
         volume = st.slider("Volume da trilha", 0.0, 1.0, .8, .05)
     settings = Settings(quality, duration, subtitles, dialogue, effects,
-                        music, sfx, antialias, grain, transition, volume)
+                        music, sfx, antialias, grain, transition, volume, wide=st.session_state.get("format14","").startswith("YouTube"))
     adventure_signature=hashlib.sha256(repr((project,settings)).encode()).hexdigest()
     if quality=="1080" or duration>=30:
         st.caption("Full HD e filmes longos podem demorar; em hospedagem gratuita, comece pelo modo de 540p por 15 segundos.")
@@ -3664,7 +3713,7 @@ def verify_engine():
         assert image.size == (540, 960)
         assert image.mode == "RGB"
     assert "00:00:00,000" in export_srt(project, settings)
-    assert json.loads(project_to_json(project, settings))["version"] == "13.0"
+    assert json.loads(project_to_json(project, settings))["version"] == "14.0"
     # Exercita cada ambiente novo e cada efeito no tamanho de saída leve.
     for world in WORLD6:
         assert world_background(world, 540, 960, 19).size == (540, 960)
@@ -3676,7 +3725,7 @@ def verify_engine():
 
 
 def cli():
-    parser = argparse.ArgumentParser(description="Minepet AI Studio 13.0")
+    parser = argparse.ArgumentParser(description="Minepet AI Studio 14.0")
     parser.add_argument("--demo", help="Caminho do vídeo MP4")
     parser.add_argument("--self-test", action="store_true", help="Exercita funções do motor")
     parser.add_argument("--quality", choices=PROFILES, default="720")
