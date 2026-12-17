@@ -1,7 +1,8 @@
-"""Minepet AI Studio 12.0 — renderização procedural cinematográfica.
+"""Minepet AI Studio 13.0 — renderização procedural cinematográfica.
 Execute com: streamlit run app.py
 Teste local: python app.py --demo teste.mp4 --quality 720
 """
+import roteiros as rt
 import argparse
 import functools
 import math
@@ -624,6 +625,9 @@ class Settings:
     cubes: bool = False
     stars: bool = False
     words: bool = False
+    environments: tuple = ()
+    themes: tuple = ()
+    school_shots: tuple = ()
 
     @property
     def width(self):
@@ -869,7 +873,7 @@ def get_moment(frame_index, scenes, settings, cuts=None):
 
 def project_to_json(project, settings):
     payload = {
-        "version": "12.0",
+        "version": "13.0",
         "project": asdict(project),
         "settings": asdict(settings),
     }
@@ -1858,7 +1862,7 @@ def ffmpeg_args(destination, settings, audio_path=None):
     ]
     if audio_path is not None:
         command.extend(["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:a", "aac", "-b:a", "128k", "-shortest"])
+                        "-c:a", "aac", "-b:a", "128k", "-t",str(settings.duration)])
     else:
         command.append("-an")
     command.extend([
@@ -1872,8 +1876,8 @@ def ffmpeg_args(destination, settings, audio_path=None):
 def render_project(destination, project, settings, progress=None):
     if not project.scenes:
         raise ValueError("Crie um roteiro primeiro.")
-    if not 1 <= settings.duration <= 45:
-        raise ValueError("Escolha duração de até 45 segundos.")
+    if not 1 <= settings.duration <= 180:
+        raise ValueError("Escolha duração de até 180 segundos.")
     cuts = timeline(project.scenes, settings.total)
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as errors:
         audio_path = None
@@ -2167,7 +2171,7 @@ def pov_frame(settings,i,lines,choices):
     t=i/settings.fps
     idx=min(5,int(i*6/settings.total))
     u=i*6/settings.total-idx
-    shot=POV[idx][0]
+    shot=POV[settings.school_shots[idx] if settings.school_shots else idx][0]
     w,h=settings.width,settings.height
     img=Image.new("RGB",(w,h))
     c=Canvas(img)
@@ -2177,6 +2181,7 @@ def pov_frame(settings,i,lines,choices):
     if alarm:
         img=Image.blend(img,Image.new("RGB",img.size,(87,13,28)),.12+.09*math.sin(t*5))
     img=Image.composite(Image.new("RGB",img.size,(14,12,29)),img,vignette(w,h))
+    if settings.environments: img=rt.ambience(img,*settings.environments[idx],t)
     if idx==5:
         img=Image.blend(img,Image.new("RGB",img.size,(9,12,30)),.55)
     c=Canvas(img)
@@ -2289,7 +2294,14 @@ def school_ui(st,story):
     with st.expander("Conferir os seis planos"):
         for (plan,_),line in zip(POV,lines): st.write(f"{plan} · {line}")
     choices=[k+"   "+st.text_input("Opção "+k,v,max_chars=30) for k,v in zip("AB",["Abrir a porta","Voltar com Lia"])]
-    duration=st.slider("Duração em segundos",12,102,18,step=6)
+    duration=st.session_state["length13"]
+    school_shots=[]
+    environments=[]
+    with st.expander("Editar enquadramento, iluminação e clima"):
+        for i,line in enumerate(lines):
+            st.write(f"{i+1} · {line}")
+            school_shots.append(st.selectbox("Plano",range(6),index=i,format_func=lambda j:POV[j][0],key=f"povshot{i}"))
+            environments.append(rt.scene_controls(st,i,"school"))
     quality=st.selectbox("Resolução",list(PROFILES),index=1,format_func=lambda k:k+"p")
     captions=st.checkbox("Exibir legendas",True)
     sound=st.checkbox("Ambiente, passos e sinal",True)
@@ -2297,7 +2309,7 @@ def school_ui(st,story):
     if voice:
         st.audio(voice.getvalue(),format=voice.type)
         st.caption("A gravação é cortada no fim do vídeo. Se for mais curta, o restante fica sem voz.")
-    settings=Settings(quality=quality,duration=duration,subtitles=captions,sfx=sound)
+    settings=Settings(quality=quality,duration=duration,subtitles=captions,sfx=sound,school_shots=tuple(school_shots),environments=tuple(environments))
     selected=st.selectbox("Prévia",range(6),format_func=lambda i:POV[i][0])
     st.image(pov_frame(settings,round((selected+.64)*settings.total/6),lines,choices),width=270)
     srt="\n\n".join(f"{i+1}\n{srt_time(i*duration/6)} --> {srt_time((i+1)*duration/6)}\n{line}" for i,line in enumerate(lines) if line)
@@ -2408,7 +2420,7 @@ def script8(story):
                 rows.append((place,speaker,chunk))
     if not rows: raise ValueError("Escreva a história antes de montar as cenas.")
     if len(names)>6: raise ValueError("Use até seis personagens com falas por história.")
-    if len(rows)>40: raise ValueError("Divida a história em episódios de até 40 trechos.")
+    if len(rows)>100: raise ValueError("Divida a história em episódios de até 100 trechos.")
     return rows,names
 
 
@@ -3188,6 +3200,9 @@ def frame8(settings,row,cast,t,u,mouth,number,prop,aa=False,progress=0):
         img=gradient_glow(img,x,y,152,(255,190,63) if prop=="Estrela" else (85,190,255),125)
     if aa: img=img.resize((settings.width,settings.height),Image.Resampling.LANCZOS)
     c=Canvas(img)
+    if settings.environments:
+        img=rt.ambience(img,*settings.environments[number],t)
+        c=Canvas(img)
     titles9(c,settings,text,u,progress)
     if settings.subtitles:
         lines,size=fit_lines(c,text,39,572,3,23)
@@ -3207,7 +3222,13 @@ def tracks8(rows,cast,folder,settings,auto,recordings):
     voices8(rows,cast,folder,auto,recordings)
     hz=22050
     fps=settings.fps
-    cuts=[0]
+    sizes=[]
+    for i in range(len(rows)):
+        src=folder/f"{i}.wav"
+        if src.exists():
+            with wave.open(str(src)) as wav: sizes.append(wav.getnframes())
+        else:sizes.append(0)
+    cuts=rt.schedule(sizes,rows,settings.duration,fps,hz)
     face=[]
     subtitles=[]
     audio=array.array("h")
@@ -3219,11 +3240,7 @@ def tracks8(rows,cast,folder,settings,auto,recordings):
                 if wav.getframerate()!=hz or wav.getnchannels()!=1: raise ValueError("Formato de voz incompatível.")
                 data.frombytes(wav.readframes(wav.getnframes()))
             if not data or len(data)>30*hz: raise ValueError(f"Use de 0,1 a 30 segundos de áudio no trecho {i+1}.")
-        length=max(1.2,len(text)/17,len(data)/hz+.32)
-        start=cuts[-1]
-        end=start+math.ceil(length*fps)
-        if end>180*fps: raise ValueError("Divida a história em vídeos de até três minutos.")
-        cuts.append(end)
+        start,end=cuts[i:i+2]
         caption=(name+" — " if name else "")+text
         subtitles.append(f"{i+1}\n{srt_time(start/fps)} --> {srt_time(end/fps)}\n{caption}\n")
         delay=int(.1*hz)
@@ -3312,7 +3329,9 @@ def studio8(st,story,style):
     prop=st.selectbox("Objeto animado em todos os planos",["Nenhum","Estrela","Cristal"],
         index=1 if "estrela" in story.lower() else 2 if "cristal" in story.lower() else 0)
     recordings={}
-    with st.expander("Ajustar cenários e enviar vozes por trecho"):
+    environments=[]
+    with st.expander("Editar cenários, clima e gravações"):
+
         st.caption("Cada gravação substitui a voz automática do trecho. Use MP3 ou WAV de até 30 segundos.")
         for i,(place,who,line) in enumerate(rows):
             key=hashlib.sha256(repr((i,who,line,place)).encode()).hexdigest()
@@ -3320,19 +3339,20 @@ def studio8(st,story,style):
             location=st.selectbox("Local",list(STAGES),index=list(STAGES).index(place),
                                   format_func=STAGES.get,key="loc"+key)
             rows[i]=(location,who,line)
+            environments.append(rt.scene_controls(st,i,"desenho"))
             rec=st.file_uploader("Gravação opcional",type=["wav","mp3"],key="rec"+key)
             if rec: recordings[i]=rec.getvalue()
     idx=st.selectbox("Prévia do trecho",range(len(rows)),
                      format_func=lambda i:f"{i+1} · {rows[i][1] or 'Narração'} — {rows[i][2][:45]}")
     obj=None if prop=="Nenhum" else prop
     for col,look in zip(st.columns(2),STYLE9):
-        cfg=Settings(quality="540",cubes=look=="Blocos",stars=stars,words=words,subtitles=captions)
+        cfg=Settings(quality="540",environments=tuple(environments),cubes=look=="Blocos",stars=stars,words=words,subtitles=captions)
         preview=frame8(cfg,rows[idx],cast,1.4,.5,.59,idx,obj,True,(idx+.5)/len(rows))
         col.image(preview,caption=look+(" · selecionado" if look==style else ""),width="stretch")
     quality=st.selectbox("Qualidade",list(PROFILES),index=1,
         format_func=lambda q:f"{q} × {PROFILES[q][1]} · {PROFILES[q][2]} fps")
     aa=st.checkbox("Suavizar contornos com renderização ampliada",True,help="Desative para exportar mais rápido.")
-    config=Settings(quality=quality,antialias=aa,subtitles=captions,music=music,cubes=style=="Blocos",stars=stars,words=words)
+    config=Settings(quality=quality,duration=st.session_state["length13"],environments=tuple(environments),antialias=aa,subtitles=captions,music=music,cubes=style=="Blocos",stars=stars,words=words)
     digest=hashlib.sha256(repr((rows,cast,obj,auto,config)).encode())
     for i,data in recordings.items():
         digest.update(bytes([i]))
@@ -3365,7 +3385,7 @@ Kael: Agora eu entendo."""
 MODELS12=["Fantasia 3D","Arredondado","Blocos","Suspense escolar","Aventura"]
 EXAMPLES12=[STORY12,EXAMPLE8,SAMPLE9,"\n".join(line for _,line in POV),"Kael chegou à cidadela flutuante. Um rugido ecoou no vale. Ele seguiu a luz até o portal. Uma sombra bloqueou a passagem. Kael ergueu seu escudo. O portal se abriu."]
 HELP12=[
-    "Praça flutuante, magia e personagens em 3D. Até três personagens com falas e um narrador.",
+    "Três cenários, magia e personagens em 3D. Até três personagens com falas e um narrador.",
     "Desenho com contornos suaves. Até seis personagens e 18 cenários.",
     "Desenho em blocos com acessórios. Até seis personagens e 18 cenários.",
     "Seis cenas em primeira pessoa, com duas escolhas no final. Use uma linha para cada cena.",
@@ -3390,7 +3410,7 @@ def parse12(story):
         for sentence in re.split(r"(?<=[.!?])\s+",line):
             segments.extend((speaker,s) for s in textwrap.wrap(sentence,48))
     if not segments: raise ValueError("Inclua pelo menos uma frase.")
-    if len(segments)>24: raise ValueError("Divida o texto em episódios de até 24 trechos para o modelo 3D.")
+    if len(segments)>100: raise ValueError("Divida o texto em episódios de até 100 trechos para o modelo 3D.")
     if len(names)>3: raise ValueError("Use até três personagens com falas no 3D ou selecione Arredondado ou Blocos para usar até seis.")
     return segments,names
 
@@ -3424,7 +3444,8 @@ def movie11(target,plans,lines,settings,shirt,scarf,auto=True,progress=None,spea
     try:
         def render(n,t,u,level):
             shot=plans[n]
-            image=film.render(shot,t,u,level if shot in (1,5,6,7) else 0,shirt,scarf)
+            image=film.render(shot,t,u,level if shot in (1,5,6,7) else 0,shirt,scarf,settings.themes[n] if settings.themes else 0)
+            if settings.environments: image=rt.ambience(image,*settings.environments[n],t)
             return finish(image,lines[n] if settings.subtitles else "",u,shot)
         return movie8(target,rows,cast,settings,auto=auto,progress=progress,renderer=render)
     finally:
@@ -3432,9 +3453,9 @@ def movie11(target,plans,lines,settings,shirt,scarf,auto=True,progress=None,spea
 
 
 def studio11(st,story):
-    st.subheader("Elenco e direção")
+    st.caption("Abra Editar cenários, câmeras e clima para personalizar cada trecho.")
     if re.search(r"(?m)^\s*\[",story): st.caption("Os marcadores de cenário entre colchetes são ignorados na praça 3D.")
-    st.caption("O texto define a narração e as falas na praça flutuante. Você pode mudar as sugestões de câmera e escolher entre nove ações predefinidas.")
+    st.caption("O texto define a narração e as falas no mundo 3D. Você pode mudar as sugestões de câmera e escolher entre nove ações predefinidas.")
     try:
         from fantasia import Film,finish,SHOTS,LINES
         import moderngl
@@ -3466,9 +3487,14 @@ def studio11(st,story):
     scarf=right.color_picker("Cachecol","#c91632")[1:]
     plans=[]
     suggestions=suggest12(segments,roles)
-    with st.expander("Ajustar planos e ações"):
+    themes=[]
+    environments=[]
+    with st.expander("Editar cenários, câmeras e clima",expanded=len(lines)<=2):
         st.caption("Um plano de reação pode mostrar outro personagem enquanto a fala continua em áudio.")
         for i,((who,line),suggestion) in enumerate(zip(segments,suggestions)):
+            st.markdown(f"**Cena {i+1:02d}**")
+            themes.append(st.selectbox("Cenário",range(3),format_func=rt.TOWNS.__getitem__,key=f"town13_{i}"))
+            environments.append(rt.scene_controls(st,i,"3d"))
             key=hashlib.sha256(repr((i,who,line,suggestion)).encode()).hexdigest()
             plans.append(st.selectbox(f"{i+1} · {who or 'Narração'} — {line}",list(range(len(SHOTS))),
                 index=suggestion,format_func=SHOTS.__getitem__,key="shot12_"+key))
@@ -3476,14 +3502,15 @@ def studio11(st,story):
     music=st.checkbox("Trilha instrumental",True)
     captions=st.checkbox("Legendas em destaque",True)
     quality=st.selectbox("Resolução do vídeo",list(PROFILES),index=1,format_func=lambda k:k+"p")
-    cfg=Settings(quality=quality,music=music,subtitles=captions)
+    cfg=Settings(quality=quality,duration=st.session_state["length13"],themes=tuple(themes),environments=tuple(environments),music=music,subtitles=captions)
     idx=st.selectbox("Prévia",range(len(lines)),format_func=lambda i:f"{i+1} · {SHOTS[plans[i]]}")
     signature=hashlib.sha256(repr((plans,segments,voices,shirt,scarf,auto,cfg)).encode()).hexdigest()
     try:
         if st.button("Ver plano 3D"):
             film=Film(540,960)
             try:
-                image=film.render(plans[idx],1.1,.55,0,shirt,scarf)
+                image=film.render(plans[idx],1.1,.55,0,shirt,scarf,themes[idx])
+                image=rt.ambience(image,*environments[idx],1.1)
                 st.image(finish(image,lines[idx] if captions else "",.55,plans[idx]),width=310)
             finally: film.close()
         if st.button("Gerar fantasia 3D",type="primary"):
@@ -3492,6 +3519,8 @@ def studio11(st,story):
                 file=Path(folder)/"fantasia.mp4"
                 srt=movie11(file,plans,lines,cfg,shirt,scarf,auto,bar.progress,speakers,voices)
                 st.session_state["video11"]=(signature,file.read_bytes(),srt)
+    except ValueError as exc:
+        st.warning(str(exc))
     except Exception as exc:
         st.error(f"Falha na renderização. Confira as dependências do projeto e o suporte a OpenGL 3.3 com EGL no Linux. Detalhe — {exc}")
     sig,data,srt=st.session_state.get("video11",(None,None,None))
@@ -3505,31 +3534,18 @@ def interface6():
     import streamlit as st
 
     st.set_page_config(
-        page_title="Minepet AI Studio 12.0",
+        page_title="Minepet AI Studio 13.0",
         page_icon="🎬",
         layout="centered",
     )
-    st.title("🎬 Minepet AI Studio 12.0")
-    gallery=Path(__file__).with_name("Modelos.jpg")
-    if gallery.is_file(): st.image(str(gallery))
-    mode=st.radio("1. Escolha o modelo de vídeo",MODELS12,horizontal=True,key="model12")
-    model_index=MODELS12.index(mode)
-    st.caption(HELP12[model_index])
-    st.subheader("2. Escreva sua história")
-    if model_index<3:
-        st.caption("Use texto corrido ou uma fala por linha. Exemplo — Lia: Achei o mapa! Sem nome, o trecho vira narração.")
-    def example():
-        st.session_state["story12"]=EXAMPLES12[model_index]
-    st.button("Usar história de exemplo",on_click=example,disabled=bool(st.session_state.get("story12","").strip()))
-    story=st.text_area("Sua história",height=210,key="story12",max_chars=3000,
-       placeholder="Naquela manhã, a cidade amanheceu em silêncio.\nLia: Você também ouviu?\nKael: Veio da praça!")
-    if not story.strip():
-        st.info("Escreva sua história ou use o exemplo para abrir as opções de vídeo.")
-        return
-    st.download_button("Salvar história em TXT",story,"minha_historia.txt","text/plain")
+    mode,duration,story=rt.editor(st,MODELS12,EXAMPLES12,HELP12)
+    if not story.strip(): return
     if mode=="Fantasia 3D": return studio11(st,story)
     if mode in STYLE9: return studio8(st,story,mode)
     if mode=="Suspense escolar": return school_ui(st,story)
+    if len(story)>4000:
+        st.warning("Use até 4.000 caracteres no modelo Aventura.")
+        return
     idea=story
     title = st.text_input("Título do filme", value="Uma nova aventura", max_chars=80)
     hero = st.text_input("Protagonista", value="Kael", max_chars=40)
@@ -3552,19 +3568,19 @@ def interface6():
         st.info("O texto mudou. Use Montar roteiro para atualizar as cenas.")
         return
     revision = st.session_state["minepet6_revision"]
-    st.markdown("### 2. Personalize as cenas")
+    st.markdown("### Personalize as cenas")
     st.caption("Altere cenário, ação, câmera, efeitos, falas e ritmo de cada cena.")
     edited = tuple(edit_scene(st, scene, index, revision, old.hero)
                    for index, scene in enumerate(old.scenes))
     project = Project(old.title, old.hero, old.costume, old.idea, edited, old.seed)
-    st.markdown("### 3. Qualidade e exportação")
+    st.markdown("### Qualidade e exportação")
     labels = {
         "720": "HD • 720 × 1280 • 30 FPS",
         "1080": "Full HD • 1080 × 1920 • 30 FPS",
         "540": "Leve • 540 × 960 • 24 FPS",
     }
     quality = pick(st, "Qualidade do vídeo", labels, "720", "quality6")
-    duration = st.radio("Duração em segundos", [12, 18, 24, 30, 45], index=2, horizontal=True)
+
     with st.expander("Configurações de imagem e som", expanded=False):
         subtitles = st.checkbox("Legendas narrativas", True)
         dialogue = st.checkbox("Diálogos na tela", True)
@@ -3577,8 +3593,9 @@ def interface6():
         volume = st.slider("Volume da trilha", 0.0, 1.0, .8, .05)
     settings = Settings(quality, duration, subtitles, dialogue, effects,
                         music, sfx, antialias, grain, transition, volume)
+    adventure_signature=hashlib.sha256(repr((project,settings)).encode()).hexdigest()
     if quality=="1080" or duration>=30:
-        st.caption("Full HD e filmes longos podem demorar; em hospedagem gratuita, comece pelo HD de 12 segundos.")
+        st.caption("Full HD e filmes longos podem demorar; em hospedagem gratuita, comece pelo modo de 540p por 15 segundos.")
     scene_num = st.selectbox("Prévia da cena", list(range(len(project.scenes))),
                              format_func=lambda n: f"Cena {n+1}")
     if st.button("🖼️ Visualizar cena", width="stretch"):
@@ -3605,6 +3622,7 @@ def interface6():
                         status.write(message)
                 render_project(output, project, settings, notify)
                 st.session_state["minepet6_video"] = output.read_bytes()
+                st.session_state["rendered13"]=adventure_signature
                 st.session_state["minepet6_filename"] = f"minepet6_{quality}p.mp4"
             status.empty()
             st.success("Vídeo concluído!")
@@ -3612,7 +3630,7 @@ def interface6():
             status.empty()
             st.error(f"Não foi possível gerar o vídeo: {error}")
             st.info("Tente duração menor, qualidade Leve ou desative a suavização de contornos.")
-    if "minepet6_video" in st.session_state:
+    if "minepet6_video" in st.session_state and st.session_state.get("rendered13")==adventure_signature:
         st.video(st.session_state["minepet6_video"])
         st.download_button("⬇️ Baixar vídeo MP4", st.session_state["minepet6_video"],
                            st.session_state["minepet6_filename"], "video/mp4", width="stretch")
@@ -3646,7 +3664,7 @@ def verify_engine():
         assert image.size == (540, 960)
         assert image.mode == "RGB"
     assert "00:00:00,000" in export_srt(project, settings)
-    assert json.loads(project_to_json(project, settings))["version"] == "12.0"
+    assert json.loads(project_to_json(project, settings))["version"] == "13.0"
     # Exercita cada ambiente novo e cada efeito no tamanho de saída leve.
     for world in WORLD6:
         assert world_background(world, 540, 960, 19).size == (540, 960)
@@ -3658,7 +3676,7 @@ def verify_engine():
 
 
 def cli():
-    parser = argparse.ArgumentParser(description="Minepet AI Studio 12.0")
+    parser = argparse.ArgumentParser(description="Minepet AI Studio 13.0")
     parser.add_argument("--demo", help="Caminho do vídeo MP4")
     parser.add_argument("--self-test", action="store_true", help="Exercita funções do motor")
     parser.add_argument("--quality", choices=PROFILES, default="720")

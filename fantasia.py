@@ -126,18 +126,29 @@ class Scene:
         m[:3,:3]=np.array([x*w,y,unit(np.cross(x,y))*w]).T
         self.items['box'].append((*(parent@m).T.ravel(),*rgb(col),light))
 
-    def city(self):
+    def city(self,theme=0):
         r=random.Random(18)
         root=pose()
         def build(p,s,col,k='box',g=0): self.add(root,p,s,col,k,glow=g)
         for i in range(-5,6):
             for j in range(-5,6):
-                build((i*1.8,-.13,j*1.8),(1.78,.25,1.78),r.choice(['666886','8587aa','777997']))
+                build((i*1.8,-.13,j*1.8),(1.78,.25,1.78),r.choice([['666886','8587aa','777997'],['507559','72956e','7c9161'],['92c8e2','becbe9','7ab5d6']][theme]))
         for i in range(22):
             a=2*pi*i/22
             rad=r.uniform(8,14)
             root=pose(sin(a)*rad,0,cos(a)*rad,a)
             h=r.uniform(3,10)
+            if theme==1:
+                build((0,h*.35,0),(.64,h*.72,.64),'693846','drum')
+                for j in range(3):
+                    build((0,h*.62+j*1.37,0),(4.7-j,3.8,4.7-j),['164b50','1d7365','49a973'][j],'cone')
+                build((0,h*.5,-1.4),(.62,.96,.62),'ff9440','drum',1.5)
+                build((0,h*.5+.51,-1.4),(.72,.21,.72),'8d2535','drum')
+                continue
+            if theme==2:
+                for j in range(3):
+                    build((r.uniform(-1,1),h*.52,-j*.57),(2-j*.34,h+2*j,2-j*.34),'8deefa','gem')
+                continue
             build((0,h*.5,0),(2.2,h,2.3),'74769a')
             for y in np.arange(1,h,1.45):
                 build((0,y-.58,0),(2.38,.13,2.49),'c5b8be')
@@ -406,6 +417,7 @@ class Film:
         self.objects={}
         self.town=Scene()
         self.town.city()
+        self.sets={0:self.town}
         for kind in self.town.items:
             mesh=ctx.buffer(geometry(kind).tobytes())
             buf=ctx.buffer(reserve=80*8192)
@@ -428,7 +440,12 @@ class Film:
     def close(self):
         self.ctx.release()
 
-    def render(self,shot,t,u,mouth=0,shirt='18377e',scarf='c91632'):
+    def render(self,shot,t,u,mouth=0,shirt='18377e',scarf='c91632',theme=0):
+        if theme not in self.sets:
+            town=Scene()
+            town.city(theme)
+            self.sets[theme]=town
+        self.town=self.sets[theme]
         world=Scene()
         world.hero(t,u,shot,mouth,shirt,scarf)
         world.magic(t,u,shot if shot<6 else 1)
