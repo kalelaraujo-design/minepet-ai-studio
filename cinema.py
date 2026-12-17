@@ -170,6 +170,15 @@ def illustration(theme,w,h,t,u,part,line=""):
             dot(r.uniform(-1150,1150),r.uniform(-250,790),1.2+1.1*sin(i+t*2),'#e6e3d9')
     words=clean(line)
     dark_sea=any(term in words for term in ("profundez","escuridao","propria luz","abiss","bioluminesc"))
+    if theme in (space,archive):
+        # Poeira estelar em profundidades diferentes.
+        for j in range(100):
+            x=850*sin(j*143.78)+t*(j%3+1)*.23
+            y=468+590*cos(j*67.512)
+            if j%12==0:
+                path([(x-6,y),(x+6,y)],"#94bdee",1)
+                path([(x,y-7),(x,y+7)],"#94bdee",1)
+            dot(x,y,1.5+.77*sin(t+j),"#f4e7ff")
     if theme==space:
         # Quatro ações distintas: lançamento, órbita, aproximação e pouso.
         stage=part%4
@@ -281,7 +290,18 @@ def illustration(theme,w,h,t,u,part,line=""):
             dot(x+22,y+27,126,'#a8d6d6',36)
             dot(x+93,y-15,7,'#061632')
             poly([(x-43,y),(x-112,y+95),(x+30,y+33)],'#18597b')
-        for i in range(69):
+        # Bancos de corais em paralaxe.
+        for layer in range(3):
+            base=730+layer*84
+            poly([(x,base+38*cos(.009*x+layer)+26*sin(x*.018+layer)) for x in range(-1400,1401,14)]+[(1400,1500),(-1400,1500)],["#104559","#0b3344","#082337"][layer])
+            for j in range(13):
+                x=(j-6)*147+32*sin(7*j+layer)+u*23*(layer+1)
+                y=base+29*cos(j)
+                hue=["#117b83","#db817e","#416898"][layer]
+                for side in (-1,1):
+                    path([(x,y+40),(x+side*9,y-48),(x+side*33,y-59),(x+side*36,y-106+16*sin(j))],hue,10)
+                    path([(x+side*9,y-41),(x+side*3,y-83),(x+side*15,y-104)],hue,8)
+        for i in range(42):
             x=r.randint(-1024,1024)
             path([(x,1050),(x-25,813),(x+17*sin(2*t+i),r.randint(639,816))],r.choice(['#0c4356','#2c8b81','#ea8268']),12)
     else:
@@ -309,6 +329,14 @@ def illustration(theme,w,h,t,u,part,line=""):
                     path([(x-300*k*j/25,y),(x+80*k*j/25,y)],'#cf9651',2)
             for j in range(8):
                 poly([(x,719+j*50+29*sin(x/121+j+t*.13)) for x in range(-1400,1500,60)]+[(1500,1400),(-1400,1400)],['#e8a251','#bd713f'][j%2])
+            for k in range(3):
+                x=(-1 if k==0 else 1)*(246+k*82)+26*u
+                base=774+17*k
+                path([(x,base),(x-12,base-98),(x+6,base-197)],'#563539',13)
+                for j in range(8):
+                    a=pi*j/7
+                    tip=x+6+106*cos(a)
+                    poly([(x+6,base-197),(x+6+61*cos(a),base-259+29*sin(a)),(tip,base-185-59*sin(a)+5*cos(t+j)),(x+6+49*cos(a),base-217)],'#264748' if j%2 else '#426044')
             for j in range(3):
                 x=-235+315*u+j*68
                 y=730+7*sin(j+t*3)
@@ -359,6 +387,10 @@ def illustration(theme,w,h,t,u,part,line=""):
                 poly([(a,b),(a+57,b+11+sin(7*t)*7),(a,b+28)],'#e35141')
                 for v in [41,140]:
                     poly([(a-48,b+v),(a+48,b+v),(a+64,b+v+79),(a-34,b+v+91)],'#ffebbd')
+            for j in range(120):
+                x=270*sin(j*261+t*.4)
+                y=668+142*sin(j*7.45+t*.51)
+                path([(x,y),(x+20+14*cos(j),y)],(255,226,142,101),3)
             for j in range(9):
                 path([(i,623+45*j+13*sin(i/46+t*2+j)) for i in range(-1400,1400,13)],'#63bcbd',5)
         elif theme==volcano:
@@ -410,6 +442,10 @@ def illustration(theme,w,h,t,u,part,line=""):
                 for k in range(3):
                     a=y-87+k*96
                     poly([(x+7*sin(t+j),a-120),(x-86,a+57),(x+86,a+57)],['#13655f','#175452','#103a47'][k])
+            for j in range(5):
+                poly([(j*173-122,-180),(j*173-91,-180),(j*173-475,810),(j*173-630,810)],(255,234,163,18))
+            for j in range(4):
+                poly([(x,703+j*68+47*sin(x*.009+j)) for x in range(-1500,1501,12)]+[(1500,1500),(-1500,1500)],["#1e5653","#166258","#13434a","#112b41"][j])
             for j in range(40):dot(r.randint(-530,530),654+153*sin(t*.46+j),3,'#ffdd76')
         elif theme==city:
             for j in range(35):
@@ -449,6 +485,9 @@ def fact_frame(settings,theme,line,t,u,i,history,source=None):
     w,h=settings.output
     if source:
         img=photo(source,w,h).copy()
+    elif settings.antialias:
+        scale=1.5 if min(w,h)<=720 else 1.25
+        img=illustration(theme,round(w*scale),round(h*scale),t,u,i,line).resize((w,h),Image.Resampling.LANCZOS)
     else: img=illustration(theme,w,h,t,u,i,line)
     d=ImageDraw.Draw(img,"RGBA")
     accent='#ffce76' if history else '#8affdb'
@@ -465,8 +504,9 @@ def fact_frame(settings,theme,line,t,u,i,history,source=None):
     return img
 
 def facts_ui(st,rt,Settings,movie,profiles):
-    historical=st.radio('Tipo de vídeo',['Curiosidade','Fato histórico'],horizontal=True)=='Fato histórico'
-    seconds=st.slider("Duração em segundos",15,180,30,key="factsec")
+    historical=st.radio('Tipo de vídeo',['Curiosidade','Fato histórico'],horizontal=True,key='facttype15')=='Fato histórico'
+    st.session_state.setdefault("factsec",30)
+    seconds=st.slider("Duração em segundos",15,180,key="factsec")
     st.caption("Escreva o que quer contar. O aplicativo narra as informações fornecidas e sugere ilustrações por palavras-chave. Confira os fatos antes de publicar.")
     sample="As pirâmides de Gizé ficam no Egito.\nA maior delas foi construída para o faraó Quéops.\nElas fazem parte de uma antiga necrópole." if historical else "A Lua é o satélite natural da Terra.\nA luz que vemos na Lua vem do Sol.\nEnquanto gira em torno da Terra, ela nos mostra diferentes fases."
     key='historico14' if historical else 'curioso14'
@@ -502,7 +542,8 @@ def facts_ui(st,rt,Settings,movie,profiles):
     auto=st.checkbox("Ler o texto em português",True)
     music=st.checkbox("Trilha instrumental",True)
     captions=st.checkbox("Mostrar legendas",True)
-    config=Settings(duration=seconds,quality=quality,wide=wide,music=music,subtitles=captions)
+    aa=st.checkbox("Suavizar contornos das ilustrações",True)
+    config=Settings(antialias=aa,duration=seconds,quality=quality,wide=wide,music=music,subtitles=captions)
     try:
         preview=fact_frame(replace(config,quality="540"),themes[idx],lines[idx],1,.4,idx,historical,pics.get(idx))
         st.image(preview,width="stretch" if wide else 275)

@@ -1,4 +1,4 @@
-"""Minepet AI Studio 14.0 — renderização procedural cinematográfica.
+"""Minepet AI Studio 15.0 — renderização procedural cinematográfica.
 Execute com: streamlit run app.py
 Teste local: python app.py --demo teste.mp4 --quality 720
 """
@@ -880,7 +880,7 @@ def get_moment(frame_index, scenes, settings, cuts=None):
 
 def project_to_json(project, settings):
     payload = {
-        "version": "14.0",
+        "version": "15.0",
         "project": asdict(project),
         "settings": asdict(settings),
     }
@@ -1865,7 +1865,7 @@ def synthesize_score(path, project, settings, cuts=None):
 
 def ffmpeg_args(destination, settings, audio_path=None):
     width, height = settings.output
-    crf = PROFILES[settings.quality][3]
+    crf = 15 if settings.quality=="1080" else 16
     command = [
         ffmpeg_binary(), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -3079,13 +3079,32 @@ class Set10:
         return self.img
 
 
+def light_stage(img,place):
+    """Luz ambiental calculada uma vez por cenário, antes das figuras."""
+    w,h=img.size
+    cold=place in ("space","cave","neon","snow","roof","ruins")
+    warm=place in ("room","sunset","desert","library","class","forest","ocean")
+    hue=(135,198,255) if cold else (255,212,136) if warm else (198,224,255)
+    light=Image.new("L",(144,256))
+    d=ImageDraw.Draw(light)
+    origin=113 if cold else 37
+    for i in range(4):
+        x=origin+16*i
+        slant=-82 if cold else 69
+        d.polygon([(x-9,22),(x,22),(x+slant+15,187),(x+slant-12,187)],fill=29-4*i)
+    light=light.filter(ImageFilter.GaussianBlur(4))
+    result=ImageEnhance.Color(img).enhance(1.08)
+    result=ImageEnhance.Contrast(result).enhance(1.06)
+    result.paste(hue,mask=light.resize((w,h),Image.Resampling.BILINEAR))
+    return result
+
 @functools.lru_cache(maxsize=3)
 def stage9(place,w,h,cubes):
     scene=Set10(w,h,cubes,301)
     if place in EXTRA9:
         {"drug":scene.pharmacy,"room":scene.bedroom,
          "avenue":scene.avenue,"sunset":scene.terrace}[place]()
-        return scene.finish()
+        return light_stage(scene.finish(),place)
     base=set8(place,w,h).copy()
     scene.paint(base)
     if place in ("library","class","hall"):
@@ -3100,7 +3119,7 @@ def stage9(place,w,h,cubes):
             x=scene.r.choice([32,685])+scene.r.randint(-21,19)
             y=scene.r.randint(280,798)
             scene.rect(x,y,12,12,"#efc27b",0,5)
-    return scene.img
+    return light_stage(scene.img,place)
 
 
 def atmosphere10(c,place,t,cubes):
@@ -3196,11 +3215,20 @@ def frame8(settings,row,cast,t,u,mouth,number,prop,aa=False,progress=0,beat_id=0
     action=normalize_text(text)
     first=next((j for j,terms in enumerate((("caminhou","correu","atravessou","andou"),("saltou","pulou","salto"),("aproximou","olhou"),("abaixou","escondeu"),("brilhou","invocou"),("dancou","girou")),1) if any(v in action for v in terms)),0)
     beat_id+=first
+    floor=list(group)
     group=cine.pose(group,beat_id,u)
     if settings.wide:
         img=ImageOps.fit(img,(h,w),centering=(.5,.5))
         c=Canvas(img)
         group=[(i,x,y*.36+7,k*.39) for i,x,y,k in group]
+    shadows=ImageDraw.Draw(img,"RGBA")
+    for _,x,y,k in floor:
+        if settings.wide:y,k=y*.36+7,k*.39
+        base=y+k*317
+        for j in range(6):
+            rx=k*(138-13*j)
+            ry=k*(29-3*j)
+            shadows.ellipse(tuple(round(q*c.s) for q in (x-rx,base-ry,x+rx,base+ry)),fill=(21,12,48,15))
     for i,x,y,k in group:
         on=i==focus
         gaze=(1 if number%2 else -1)*.68 if on else (360-x)/295
@@ -3313,7 +3341,7 @@ def movie8(target,rows,cast,settings,auto=True,recordings=None,prop=None,progres
         folder=Path(tmp)
         cuts,face,srt=tracks8(rows,cast,folder,settings,auto,recordings)
         args=ffmpeg_args(target,settings,folder/"mix.wav")
-        args[args.index("-crf")+1]="16"
+
         with subprocess.Popen(args,stdin=subprocess.PIPE,stderr=log) as proc:
             try:
                 part=-1
@@ -3488,7 +3516,7 @@ def movie11(target,plans,lines,settings,shirt,scarf,auto=True,progress=None,spea
     if len(speakers)!=len(lines):raise ValueError("Confira a quantidade de falas.")
     rows=[("sky",who,line) for who,line in zip(speakers,lines)]
     cast={n:{"voice":(voices or {}).get(n,2)} for n in speakers if n}
-    film=Film(*settings.output)
+    film=Film(*settings.output,quality=settings.antialias)
     try:
         def render(n,t,u,level,k,part):
             shot=cine.shot_for(plans[n],n,k)
@@ -3541,7 +3569,7 @@ def studio11(st,story):
         st.caption("Um plano de reação pode mostrar outro personagem enquanto a fala continua em áudio.")
         for i,((who,line),suggestion) in enumerate(zip(segments,suggestions)):
             st.markdown(f"**Cena {i+1:02d}**")
-            themes.append(st.selectbox("Cenário",range(3),format_func=rt.TOWNS.__getitem__,key=f"town13_{i}"))
+            themes.append(st.selectbox("Cenário",range(len(rt.TOWNS)),format_func=rt.TOWNS.__getitem__,key=f"town13_{i}"))
             environments.append(rt.scene_controls(st,i,"3d"))
             key=hashlib.sha256(repr((i,who,line,suggestion)).encode()).hexdigest()
             plans.append(st.selectbox(f"{i+1} · {who or 'Narração'} — {line}",list(range(len(SHOTS))),
@@ -3550,16 +3578,17 @@ def studio11(st,story):
     music=st.checkbox("Trilha instrumental",True)
     captions=st.checkbox("Legendas em destaque",True)
     quality=st.selectbox("Resolução do vídeo",list(PROFILES),index=1,format_func=lambda k:k+"p")
-    cfg=Settings(wide=st.session_state.get("format14","").startswith("YouTube"),quality=quality,duration=st.session_state["length13"],themes=tuple(themes),environments=tuple(environments),music=music,subtitles=captions)
+    smooth_edges=st.checkbox("Suavizar bordas e refinar sombras",True,help="Usa mais memória e tempo. Desmarque se o servidor estiver lento.")
+    cfg=Settings(wide=st.session_state.get("format14","").startswith("YouTube"),antialias=smooth_edges,quality=quality,duration=st.session_state["length13"],themes=tuple(themes),environments=tuple(environments),music=music,subtitles=captions)
     idx=st.selectbox("Prévia",range(len(lines)),format_func=lambda i:f"{i+1} · {SHOTS[plans[i]]}")
     signature=hashlib.sha256(repr((plans,segments,voices,shirt,scarf,auto,cfg)).encode()).hexdigest()
     try:
         if st.button("Ver plano 3D"):
-            film=Film(960,540) if cfg.wide else Film(540,960)
+            film=Film(960,540,smooth_edges) if cfg.wide else Film(540,960,smooth_edges)
             try:
                 image=film.render(plans[idx],1.1,.55,0,shirt,scarf,themes[idx])
                 image=rt.ambience(image,*environments[idx],1.1)
-                st.image(finish(image,lines[idx] if captions else "",.55,plans[idx]),width=310)
+                st.image(finish(image,lines[idx] if captions else "",.55,plans[idx]),width="stretch" if cfg.wide else 310)
             finally: film.close()
         if st.button("Gerar fantasia 3D",type="primary"):
             bar=st.progress(0.)
@@ -3582,10 +3611,11 @@ def interface6():
     import streamlit as st
 
     st.set_page_config(
-        page_title="Minepet AI Studio 14.0",
+        page_title="Minepet AI Studio 15.0",
         page_icon="🎬",
         layout="centered",
     )
+    if not rt.home(st):return
     mode,duration,story=rt.editor(st,MODELS12,EXAMPLES12,HELP12)
     if mode=="documentary": return cine.facts_ui(st,rt,Settings,movie8,PROFILES)
     if not story.strip(): return
@@ -3648,7 +3678,7 @@ def interface6():
     scene_num = st.selectbox("Prévia da cena", list(range(len(project.scenes))),
                              format_func=lambda n: f"Cena {n+1}")
     if st.button("🖼️ Visualizar cena", width="stretch"):
-        st.image(thumbnail(project, settings, scene_num), width=310)
+        st.image(thumbnail(project, settings, scene_num), width="stretch" if settings.wide else 310)
     col1, col2 = st.columns(2)
     with col1:
         st.download_button("Exportar roteiro JSON", project_to_json(project, settings),
@@ -3713,7 +3743,7 @@ def verify_engine():
         assert image.size == (540, 960)
         assert image.mode == "RGB"
     assert "00:00:00,000" in export_srt(project, settings)
-    assert json.loads(project_to_json(project, settings))["version"] == "14.0"
+    assert json.loads(project_to_json(project, settings))["version"] == "15.0"
     # Exercita cada ambiente novo e cada efeito no tamanho de saída leve.
     for world in WORLD6:
         assert world_background(world, 540, 960, 19).size == (540, 960)
@@ -3725,7 +3755,7 @@ def verify_engine():
 
 
 def cli():
-    parser = argparse.ArgumentParser(description="Minepet AI Studio 14.0")
+    parser = argparse.ArgumentParser(description="Minepet AI Studio 15.0")
     parser.add_argument("--demo", help="Caminho do vídeo MP4")
     parser.add_argument("--self-test", action="store_true", help="Exercita funções do motor")
     parser.add_argument("--quality", choices=PROFILES, default="720")

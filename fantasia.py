@@ -78,13 +78,37 @@ in vec4 M;
 out vec4 frag;
 uniform vec3 eye,source,tint;
 uniform float power;
+uniform int scene,depthOnly;
+uniform sampler2DShadow atlas;
+uniform mat4 sunlight;
+float shade(vec3 n){
+ vec3 q=(sunlight*vec4(P+.015*n,1.)).xyz*.5+.5;
+ if(max(abs(q.x-.5),abs(q.y-.5))>.496)return 1.;
+ q.z-=.00065;
+ vec2 px=vec2(.72)/vec2(textureSize(atlas,0));
+ return .25*(texture(atlas,q+vec3(px,0.))+texture(atlas,q-vec3(px,0.))+
+             texture(atlas,q+vec3(px.x,-px.y,0.))+texture(atlas,q+vec3(-px.x,px.y,0.)));
+}
 void main(){
+ if(depthOnly!=0){frag=vec4(1.);return;}
  vec3 n=normalize(N),v=normalize(eye-P),l=normalize(vec3(-.51,.83,.55));
  vec3 q=source-P;
  float diff=max(0.,dot(n,l)),rim=pow(1.-max(0.,dot(n,v)),3.);
  float spec=pow(max(dot(n,normalize(v+l)),0.),30.);
  float lum=power*(.13+max(dot(n,normalize(q)),0.))/(.3+dot(q,q));
- vec3 col=M.rgb*(vec3(.52,.51,.65)+.14*n.y+vec3(.68,.55,.41)*diff);
+ float sun=shade(n);
+ vec3 ambient=scene==3?vec3(.32,.31,.55):vec3(.46,.45,.62);
+ vec3 key=scene==3?vec3(.60,.46,.68):vec3(.78,.63,.45);
+ vec3 col=M.rgb*(ambient+.105*n.y+key*diff*(.29+.71*sun));
+ col+=vec3(.54,.22,.058)*pow(max(0.,dot(n,normalize(vec3(.6,.3,-.9)))),2.)*rim;
+ if(scene==3)col+=rim*vec3(.06,.18,.38)+vec3(.12,.01,.12)*max(0.,n.x);
+ if(P.y<.01){
+   vec2 tile=abs(fract(P.xz/1.8+.5)-.5);
+   float edge=max(tile.x,tile.y);
+   col*=1.-.21*smoothstep(.465,.5,edge);
+   col+=vec3(.025,.14,.18)*pow(max(0.,dot(reflect(-v,n),normalize(q))),8.);
+   if(scene==3)col+=vec3(.05,.6,.9)*smoothstep(.482,.498,edge);
+ }
  col+=spec*.19+rim*(vec3(.11,.1,.23)+tint*.26*power)+tint*lum*.65;
  if(M.a>0.) col=M.rgb*M.a;
  if(M.a<0.){
@@ -92,8 +116,9 @@ void main(){
     col=mix(vec3(.015,.14,.72),vec3(.06,.89,1.),.5+.48*sin(dot(n,vec3(3.,4.,6.))+P.y*3.));
     col+=f*.85+spec+pow(max(0.,dot(reflect(-v,n),l)),6.);
  }
- float fog=smoothstep(5.,29.,length(P-eye));
- col=mix(col,vec3(.52,.61,.94),fog*.71);
+ float fog=smoothstep(5.,27.,length(P-eye));
+ vec3 mist=scene==3?vec3(.35,.15,.72):scene==1?vec3(.93,.65,.45):scene==2?vec3(.32,.77,.94):vec3(.55,.61,.96);
+ col=mix(col,mist,fog*.65);
  if(P.y<.04) col*=.50+.50*smoothstep(.15,1.38,length(P.xz-vec2(.0,.17)));
  if(tint.r>.5){
    float flash=exp(-10.*length(vec2(abs(P.x)-.315,P.y-3.3)));
@@ -102,7 +127,7 @@ void main(){
  }
  if(M.a<0.)col+=pow(max(0.,sin(P.y*52.+P.x*36.+P.z*11.)),29.)*.13;
 
- frag=vec4(col,1.);
+ frag=vec4(max(vec3(0),1.07*col-.023),1.);
 }"""
 
 @functools.lru_cache(None)
@@ -132,20 +157,41 @@ class Scene:
         def build(p,s,col,k='box',g=0): self.add(root,p,s,col,k,glow=g)
         for i in range(-5,6):
             for j in range(-5,6):
-                build((i*1.8,-.13,j*1.8),(1.78,.25,1.78),r.choice([['666886','8587aa','777997'],['507559','72956e','7c9161'],['92c8e2','becbe9','7ab5d6']][theme]))
+                build((i*1.8,-.13,j*1.8),(1.78,.25,1.78),r.choice([['666886','8587aa','777997'],['507559','72956e','7c9161'],['92c8e2','becbe9','7ab5d6'],['1a1740','211e4e','271c46']][theme]))
         for i in range(22):
             a=2*pi*i/22
             rad=r.uniform(8,14)
             root=pose(sin(a)*rad,0,cos(a)*rad,a)
             h=r.uniform(3,10)
+            if theme==3:
+                h=h*1.55
+                hue=r.choice(['16ecff','f134b9','9571ff','ff9e38'])
+                build((0,h*.5,0),(2.55,h,2.45),'22183e')
+                for y in np.arange(.6,h,.74):
+                    build((0,y,0),(2.63,.26,2.52),'504178')
+                    for x in [-.83,-.28,.28,.83]:
+                        if r.random()<.55:build((x,y,-1.27),(.32,.12,.04),hue,g=1.35)
+                for side in [-1,1]:
+                    build((side*1.19,h/2,-1.24),(.078,h,.09),hue,g=1.4)
+                build((0,h,0),(2.7,.14,2.65),hue,g=1.45)
+                build((0,h+.8,0),(.06,1.7,.06),'908aa5')
+                build((0,h+1.68,0),(.17,.24,.17),'ff3a64','gem',2)
+                continue
             if theme==1:
                 build((0,h*.35,0),(.64,h*.72,.64),'693846','drum')
                 for j in range(3):
                     build((0,h*.62+j*1.37,0),(4.7-j,3.8,4.7-j),['164b50','1d7365','49a973'][j],'cone')
+                for j in range(8):
+                    x=r.uniform(-1.9,1.9)
+                    y=r.uniform(.28,1.37)
+                    build((x,y*.5,-1.25),(.05,y,.05),'416949')
+                    build((x,y,-1.25),(.42,.65,.42),r.choice(['ff737d','ffe88d','f19eec']),'gem',1.14)
                 build((0,h*.5,-1.4),(.62,.96,.62),'ff9440','drum',1.5)
                 build((0,h*.5+.51,-1.4),(.72,.21,.72),'8d2535','drum')
                 continue
             if theme==2:
+                for j in range(5):
+                    build((r.uniform(-1,1),.4,-1.6),(.97,r.uniform(1,3),.85),'b4faff','gem',1.07)
                 for j in range(3):
                     build((r.uniform(-1,1),h*.52,-j*.57),(2-j*.34,h+2*j,2-j*.34),'8deefa','gem')
                 continue
@@ -154,9 +200,28 @@ class Scene:
                 build((0,y-.58,0),(2.38,.13,2.49),'c5b8be')
                 for x in [-.64,0,.64]:
                     build((x,y,-1.16),(.34,.65,.08),'ffd68a' if r.random()<.25 else '283c73')
+            for x in (-1.08,1.08):
+                build((x,h/2,-1.15),(.16,h,.22),'c8b4b6')
+            for y in np.arange(1,h,1.45):
+                build((0,y-.37,-1.28),(2.08,.09,.27),'deb579')
+                if int(y)%2==1:build((0,y,-1.23),(.27,.54,.05),'ffb351',g=1.53)
             build((0,h,0),(2.6,.38,2.6),'eec88c')
             build((0,h+1.54,0),(3.1,3.2,3.1),'334086','cone')
             build((0,h+3.18,0),(.19,.65,.19),'ffbc6a','gem')
+        # Candeeiros e arcos na borda da praça, fora do percurso das câmeras.
+        for i in range(12):
+            a=i*pi/6
+            root=pose(7.45*sin(a),0,7.45*cos(a),a)
+            hue=['ffc579','ff813c','86edff','e541ff'][theme]
+            for y,w,hue2 in [(0.18,.63,'63578b'),(.43,.47,'dfb473'),(3.6,.45,'a27954'),(4.43,.72,'9d778a')]:
+                build((0,y,0),(w,.19,w),hue2,'drum')
+            build((0,2,0),(.22,3.2,.22),'3a3156','drum')
+            build((0,4.06,0),(.54,.79,.54),hue,'drum',1.7)
+            build((0,4.76,0),(.91,.61,.91),'4e386c','cone')
+            if theme in (0,2):
+                for j in range(7):
+                    x=(j-3)*.5
+                    build((x,5.88-x*x*.32,0),(.53,.23,.36),'ebcd96' if not theme else 'bdffff')
         for i in range(13):
             a=i*2.4
             root=pose(18*sin(a),r.uniform(8,16),18*cos(a))
@@ -417,13 +482,28 @@ def _graphics_context(gl):
 
 
 class Film:
-    def __init__(self,w,h):
+    def __init__(self,w,h,quality=True):
         import moderngl as gl
         self.w,self.h=w,h
         ctx=_graphics_context(gl)
         self.ctx=ctx
         self.fb=ctx.simple_framebuffer((w,h),components=4)
-        self.fb.use()
+        self.draw=self.fb
+        if quality and ctx.max_samples>=4:
+            try:self.draw=ctx.simple_framebuffer((w,h),components=4,samples=4)
+            except gl.Error:self.draw=self.fb
+        # Projeção ortográfica da luz, compartilhada pelas duas passagens.
+        light=unit(np.array([-.51,.83,.55]))
+        right=unit(np.cross([0,1,0],light))
+        sun=np.eye(4)
+        sun[:3,:3]=[right/12,np.cross(light,right)/12,-light/32]
+        sun[:3,3]=-sun[:3,:3]@np.array([0,2,0])
+        self.sun=sun.T.astype('f').tobytes()
+        side=1536 if quality else 768
+        self.depth=ctx.depth_texture((side,side))
+        self.depth.repeat_x=self.depth.repeat_y=False
+        self.shadow=ctx.framebuffer(depth_attachment=self.depth)
+        self.draw.use()
         ctx.enable(gl.DEPTH_TEST)
         self.program=ctx.program(vertex_shader=VERT,fragment_shader=FRAG)
         self.objects={}
@@ -463,7 +543,7 @@ class Film:
         world.magic(t,u,shot if shot<6 else 1)
         world.audience(t,u,shot,mouth)
         eye,target,angle=[
-            ((3.35-.76*u,3.9+u*1.48,7.95),(0,2.7,-.85),61),
+            ((2.65-.76*u,3.9+u*1.25,6.12),(0,2.48,-.85),69),
             ((1.01-u*.68,2.35,4.26-.46*u),(0,3.05,.2),55),
             ((-3.3+.25*u,3.07,.31-u*.63),(-.55,2.68,-1.08),62),
             ((1.07-1.9*u,2.95,-3.97),(0,2.7,-2),85),
@@ -484,15 +564,43 @@ class Film:
         pr['source'].value=(0,3.18,1.16) if shot in (4,5) else (0,2.8,-2)
         pr['tint'].value=(.58,.045,1.) if shot in (4,5) else (.02,.62,1.)
         pr['power'].value=.23 if shot in (4,5) else .68
-        self.fb.clear(0,0,0,0)
+        pr['scene'].value=theme
+        pr['sunlight'].write(self.sun)
+        pr['atlas'].value=1
+        batches=[]
         for kind,items in world.items.items():
             batch=self.town.items[kind]+items
             if not batch:continue
             buf,va=self.objects[kind]
             buf.write(np.asarray(batch,'f').tobytes())
-            va.render(instances=len(batch))
+            batches.append((va,len(batch)))
+        self.shadow.use()
+        self.shadow.clear(depth=1.)
+        pr['depthOnly'].value=1
+        pr['vp'].write(self.sun)
+        for va,n in batches:va.render(instances=n)
+        self.draw.use()
+        self.draw.clear(0,0,0,0)
+        pr['depthOnly'].value=0
+        self.depth.use(1)
+        pr['vp'].write(vp.T.astype('f').tobytes())
+        for va,n in batches:va.render(instances=n)
+        if self.draw is not self.fb:self.ctx.copy_framebuffer(self.fb,self.draw)
         im=Image.frombytes('RGBA',(self.w,self.h),self.fb.read(components=4,alignment=1)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-        out=Image.composite(im.convert('RGB'),self.sky,im.getchannel('A'))
+        if not hasattr(self,"skies"):self.skies={0:self.sky}
+        if theme not in self.skies:
+            colors=[(),('#51339a','#ffac67'),('#19217c','#76edff'),('#0b072d','#a731a9')][theme]
+            ramp=Image.new("RGB",(1,2))
+            ramp.putdata([tuple(int(255*a) for a in rgb(v[1:])) for v in colors])
+            sky=ramp.resize((self.w,self.h),Image.Resampling.BILINEAR)
+            d=ImageDraw.Draw(sky)
+            rng=random.Random(731)
+            for i in range(320):
+                x=rng.randrange(self.w); y=rng.randrange(self.h//2)
+                d.ellipse((x,y,x+i%2,y+i%2),fill='#e5edff')
+            self.skies[theme]=sky
+        back=self.skies[theme]
+        out=ImageChops.add(im.convert("RGB"),Image.composite(Image.new("RGB",im.size),back,im.getchannel("A")))
         small=out.resize((self.w//5,self.h//5),Image.Resampling.BILINEAR)
         high=small.point([max(0,int((i-190)*1.48)) for i in range(256)]*3)
         bloom=high.filter(ImageFilter.GaussianBlur(self.w/110)).resize(out.size,Image.Resampling.BILINEAR)

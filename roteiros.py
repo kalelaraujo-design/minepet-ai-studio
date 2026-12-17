@@ -6,7 +6,7 @@ from functools import lru_cache
 LIMIT=12000
 LOOKS=["Original","Fim de tarde","Noite azul","Névoa"]
 WEATHER=["Sem efeito extra","Chuva","Neve","Faíscas"]
-TOWNS=["Praça flutuante","Jardim das lanternas","Fortaleza de gelo"]
+TOWNS=["Praça flutuante","Jardim das lanternas","Fortaleza de gelo","Metrópole neon"]
 BOOK={
     "A chave de vidro":"""A praça inteira ficou em silêncio.
 Lia: A chave está brilhando!
@@ -231,7 +231,89 @@ def ambience(img,light,weather,t):
             d.ellipse((x-r,y-r,x+r,y+r),(244,252,255,176) if weather=="Neve" else (255,188,82,196))
     return img
 
+DESTINATIONS = {
+    "tiktok": ("Vídeos do TikTok", "Vertical · 9:16"),
+    "facts": ("História e curiosidades", "Vertical ou horizontal"),
+    "youtube": ("YouTube · Vídeos IA", "Horizontal · 16:9"),
+}
+
+@lru_cache(1)
+def cover_url(stamp):
+    import base64
+    path=Path(__file__).with_name("capas.jpg")
+    if not stamp:return "none"
+    return "url(data:image/jpeg;base64,"+base64.b64encode(path.read_bytes()).decode()+")"
+
+def home(st):
+    state=st.session_state
+    def navigate(destination):
+        state["destination15"]=destination
+        if destination:
+            state["format14"]="YouTube · 16:9" if destination=="youtube" else "Vertical · 9:16"
+    route=state.get("destination15")
+    # Evita a limpeza dos rascunhos pelo Streamlit ao ocultar o editor.
+    for name in ("story12","title13","historico14","curioso14","length13","factsec","model12","facttype15"):
+        if name in state and (not route or ((name in ("factsec","facttype15","curioso14","historico14")) != (route=="facts"))):
+            state[name]=state[name]
+    if route:
+        st.button("←  Voltar ao início",on_click=navigate,args=(None,),key="back15")
+        return True
+    file=Path(__file__).with_name("capas.jpg")
+    url=cover_url(file.stat().st_mtime_ns if file.exists() else 0)
+    st.html("""<style>
+    .block-container{max-width:1170px!important;padding:5rem 3.4rem 3rem!important}
+    .mp15{--ink:#211b3b;color:var(--ink);font-family:inherit;padding-bottom:18px}
+    .mp15 .brand{display:flex;gap:10px;align-items:center;font-size:21px;font-weight:800;letter-spacing:-.85px}
+    .mp15 .brand span{color:#6b41df}
+    .mp15 .mark{display:grid;place-items:center;background:linear-gradient(135deg,#9566f6,#4a20c6);width:37px;height:37px;border-radius:12px;box-shadow:0 5px 14px #6334cc30}
+    .mp15 h1{color:var(--ink);letter-spacing:-.05em;font-size:clamp(33px,4.6vw,54px);line-height:1.12;margin:55px 0 12px;padding:0}
+    .mp15 p{color:#665e7b;font-size:17px;margin:0}
+    [class*="st-key-pick15"] button{background:#281b50!important;padding:0!important;width:100%;aspect-ratio:1;height:auto!important;position:relative;overflow:hidden;display:flex!important;justify-content:flex-start!important;align-items:end!important;border-radius:24px!important;border:0!important;box-shadow:0 12px 26px -14px #2711557a;transition:transform .22s}
+    [class*="st-key-pick15"] button:before{position:absolute;inset:0;content:"";background-image:linear-gradient(0deg,#0c0821f5 0%,#100627aa 23%,transparent 62%),COVER;background-size:100% 100%,100% 300%;background-position:center,var(--pos);background-repeat:no-repeat}
+    .st-key-pick15tiktok{--pos:center top;--tone:#87ffe5}
+    .st-key-pick15facts{--pos:center center;--tone:#ffdf9a}
+    .st-key-pick15youtube{--pos:center bottom;--tone:#ffc1cc}
+    [class*="st-key-pick15"] button:hover{transform:translateY(-4px)}
+    [class*="st-key-pick15"] button:focus-visible{outline:3px solid #8050ff;outline-offset:4px}
+    [class*="st-key-pick15"] button:after{content:"↗";position:absolute;top:17px;right:17px;background:#161027ae;color:white;width:37px;height:37px;line-height:34px;border:1px solid #ffffff80;border-radius:50%;font-size:22px}
+    [class*="st-key-pick15"] button p{position:relative;color:var(--tone)!important;font-size:14px!important;text-align:left;margin:0!important;line-height:1.35;padding:0 16px 23px 21px;font-weight:500}
+    [class*="st-key-pick15"] button strong{display:block;font-size:clamp(17px,1.95vw,23px);font-weight:750;color:white;letter-spacing:-.6px;margin:0 0 5px;line-height:1.16}
+    .mp-foot{display:flex;gap:10px;align-items:center;margin-top:21px;padding:19px 0;color:#736989;font-size:14px;border-top:1px solid #e4dfed}
+    @media(max-width:920px){.block-container{padding:4rem 1.25rem!important}}
+    @media(max-width:740px){
+      .mp15 h1{margin:27px 0 8px}.mp15 p{font-size:15px}.mp15{padding:0}
+      [data-testid="stHorizontalBlock"]:has([class*="st-key-pick15"]){flex-direction:column;gap:13px}
+      [data-testid="stColumn"]:has([class*="st-key-pick15"]){width:100%!important;flex:1 1 auto!important}
+      [class*="st-key-pick15"] button{height:122px!important;aspect-ratio:auto;border-radius:18px!important;align-items:center!important}
+      [class*="st-key-pick15"] button:before{background-size:100% 100%,122px 366px;background-position:center,left var(--mob);background-image:linear-gradient(90deg,transparent 55px,#201435 123px),COVER}
+      .st-key-pick15tiktok{--mob:top}.st-key-pick15facts{--mob:center}.st-key-pick15youtube{--mob:bottom}
+      [class*="st-key-pick15"] button p{padding:0 22px 0 117px;font-size:12px!important}
+      [class*="st-key-pick15"] button:after{top:5px;right:5px;border:none;background:none;font-size:17px;width:25px;line-height:25px}
+    }
+    .mp15 .mark:before{content:"";border-left:15px solid white;border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
+    [class*="st-key-pick15"] button{padding:0 8px 22px!important}
+    [class*="st-key-pick15"] button p{padding:0!important;text-align:center!important}
+    @media(max-width:740px){
+      [class*="st-key-pick15"] button{padding:0 21px 0 114px!important}
+      [class*="st-key-pick15"] button strong{font-size:16px}
+      .mp-foot{font-size:12px;line-height:1.6;margin-top:7px}
+    }
+    .mp15,.mp15 h1{color:var(--text-color,#241d3e)}
+    .mp15 p,.mp-foot{color:var(--text-color,#61577a);opacity:.77}
+    </style>
+    <div class="mp15">
+    <div class="brand"><div class="mark"></div><div>Minepet <span>AI Studio</span></div></div>
+    <h1>O que vamos criar hoje?</h1>
+    <p>Escolha um formato para começar seu vídeo.</p></div>""".replace("COVER",url))
+    for col,(key,(label,desc)) in zip(st.columns(3,gap="small"),DESTINATIONS.items()):
+        col.button(f"**{label}** {desc}",key="pick15"+key,width="stretch",on_click=navigate,args=(key,))
+    st.html('<div class="mp-foot">15 segundos a 3 minutos &nbsp; · &nbsp; Até Full HD &nbsp; · &nbsp; Exportação em MP4</div>')
+    return False
+
+
 def editor(st,models,examples,tips):
+    route=st.session_state["destination15"]
+    label,desc=DESTINATIONS[route]
     st.html("""<style>
     .block-container{max-width:1060px;padding-top:3.8rem;padding-bottom:5rem}
     .mp-head{background:radial-gradient(ellipse at 90% -30%,#8461dc,transparent 55%),linear-gradient(115deg,#18182f,#352060);color:white;border-radius:23px;padding:26px 30px;position:relative;overflow:hidden}
@@ -242,18 +324,18 @@ def editor(st,models,examples,tips):
     .mp-film:before{content:"";display:block;height:21px;background:repeating-linear-gradient(50deg,#231742 0 14px,#f2eaff 14px 26px);border-radius:9px 9px 0 0}
     .mp-film:after{content:"✦";color:#95f4dc;position:absolute;left:-37px;top:-33px;font-size:38px}
     .mp-film div{font-size:32px;text-align:center;line-height:70px;color:#402471}
-    @media(max-width:720px){.mp-film{display:none}.mp-head{padding:18px}}
+    @media(max-width:850px){.mp-film{display:none}.mp-head{padding:18px}}
     div[data-testid="stVerticalBlockBorderWrapper"]{border-radius:18px}
     button[kind="primary"]{background-color:#6741c8;border-color:#6741c8;color:white;border-radius:12px}
     div[data-testid="stTextArea"] textarea{line-height:1.65}
     </style>
-    <div class="mp-head"><b>◈ &nbsp; MINEPET &nbsp; / &nbsp; AI STUDIO &nbsp; 14</b>
-    <h1>Estúdio de histórias</h1><p>Escreva o roteiro, escolha as cenas e monte seu vídeo.</p>
-    <div class="mp-film"><div>▶</div></div></div>""")
-    st.subheader("01   Modelo e duração")
-    st.selectbox("Formato",["Vertical · 9:16","YouTube · 16:9"],key="format14")
-    if st.selectbox("Tipo de projeto",["Histórias animadas","Curiosidades e história"],key="kind14")=="Curiosidades e história":
+    <div class="mp-head"><b>◈ &nbsp; MINEPET &nbsp; / &nbsp; AI STUDIO &nbsp; 15</b>
+    <h1>LABEL</h1><p>DESC</p>
+    <div class="mp-film"><div>▶</div></div></div>""".replace("LABEL",label).replace("DESC",desc))
+    if route=="facts":
+        st.selectbox("Formato",["Vertical · 9:16","YouTube · 16:9"],key="format14")
         return "documentary",0,""
+    st.subheader("01   Modelo e duração")
     st.caption("A montagem cria movimentos e novos planos a cada 4 segundos ou menos, mantendo a duração das falas.")
     gallery=Path(__file__).with_name("Modelos.jpg")
     if gallery.exists():st.image(str(gallery),width="stretch")
@@ -261,7 +343,8 @@ def editor(st,models,examples,tips):
     index=models.index(mode)
     st.caption(tips[index])
     a,b=st.columns([3,1])
-    seconds=a.slider("Duração em segundos",15,180,30,1,key="length13")
+    st.session_state.setdefault("length13",30)
+    seconds=a.slider("Duração em segundos",15,180,step=1,key="length13")
     b.metric("Tempo final",clock(seconds))
     if seconds>=90: st.caption("Para testar vídeos longos em servidores pequenos, use 540p e desative a suavização.")
     st.subheader("02   Roteiro")
