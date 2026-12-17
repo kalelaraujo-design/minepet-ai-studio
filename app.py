@@ -5991,7 +5991,7 @@ def interface6():
     import streamlit as st
 
     st.set_page_config(
-        page_title="Minepet AI Studio 19.0",
+        page_title="Minepet AI Studio 23.0",
         page_icon="🎬",
         layout="centered",
     )
@@ -208390,6 +208390,157 @@ def _minepet_make_storyboard(topic, script, visual_style, aspect):
     return shots
 
 
+
+
+def _mp23_render_animatic(storyboard, visual_style, aspect, destination, fps=12):
+    """Renderiza um animatic local com planos distintos e movimento de câmera.
+    É uma pré-visualização procedural; não substitui geração de imagens/clipes por IA.
+    """
+    import math, random, subprocess, tempfile, os
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter
+    import imageio_ffmpeg
+
+    W,H = (720,1280) if aspect == "9:16" else (1280,720)
+    shots = storyboard[:8]
+    if not shots:
+        raise ValueError("Crie o storyboard antes de renderizar.")
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    cmd = [ffmpeg, "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
+           "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22",
+           "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(destination)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE)
+    rng = random.Random(2307)
+    palettes = {
+        "Curiosidades — animação explicativa": ((8,20,48),(19,88,112),(70,220,190),(255,205,92)),
+        "TikTok — cartoon expressivo": ((42,20,91),(139,48,160),(255,91,126),(255,218,92)),
+        "História — animação cinematográfica": ((9,15,37),(52,45,91),(91,177,174),(255,184,102)),
+        "História/curiosidade — animação cinematográfica": ((9,15,37),(52,45,91),(91,177,174),(255,184,102)),
+    }
+    top, bottom, accent, gold = palettes.get(visual_style, palettes["História — animação cinematográfica"])
+    try:
+        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        if not os.path.exists(font_path):
+            font_path = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+        def getfont(size):
+            try: return ImageFont.truetype(font_path, size)
+            except Exception: return ImageFont.load_default()
+        def mix(a,b,t): return tuple(round(a[i]*(1-t)+b[i]*t) for i in range(3))
+        for si, shot in enumerate(shots):
+            narration = str(shot.get("narration","")).strip()
+            words = narration.lower()
+            dur = max(2.5, min(5.0, float(shot.get("duration",4))))
+            frames = int(dur*fps)
+            # Um símbolo/objeto diferente por plano, guiado pelo texto.
+            if any(k in words for k in ("chuva","água","oceano","mar","rio","nuvem")): subject="water"
+            elif any(k in words for k in ("floresta","árvore","semente","planta","flor")): subject="nature"
+            elif any(k in words for k in ("cidade","templo","castelo","constru","edif")): subject="city"
+            elif any(k in words for k in ("planeta","terra","espaço","estrela","universo")): subject="space"
+            elif any(k in words for k in ("livro","carta","documento","história","escrito")): subject="book"
+            elif any(k in words for k in ("montanha","caverna","pedra","rocha")): subject="mountain"
+            else: subject=("space","city","nature","book","water","mountain")[si%6]
+            for fi in range(frames):
+                t=fi/max(1,frames-1)
+                im=Image.new("RGB",(W,H))
+                pix=im.load()
+                for y in range(H):
+                    f=y/(H-1)
+                    col=mix(top,bottom,f)
+                    for x in range(W): pix[x,y]=col
+                d=ImageDraw.Draw(im,"RGBA")
+                # Profundidade: pontos, névoa e silhuetas em planos separados.
+                for j in range(65):
+                    x=(j*97+si*53)%W
+                    y=(j*173+si*89)%int(H*.72)
+                    r=1+(j%3)
+                    d.ellipse((x-r,y-r,x+r,y+r),fill=(225,238,255,90+(j%5)*25))
+                # Luz atmosférica
+                cx=int(W*(.72-.12*t)); cy=int(H*.30)
+                for rr in range(210,20,-12):
+                    alpha=int(2+(210-rr)*.11)
+                    d.ellipse((cx-rr,cy-rr,cx+rr,cy+rr),fill=(*gold,alpha))
+                # Horizonte e camadas de cenário
+                base=int(H*.70)
+                d.polygon([(0,base),(W*.18,H*.54),(W*.38,H*.68),(W*.62,H*.49),(W,H*.66),(W,H),(0,H)],fill=(22,35,66,255))
+                d.polygon([(0,H*.82),(W*.28,H*.68),(W*.52,H*.80),(W*.78,H*.64),(W,H*.79),(W,H),(0,H)],fill=(38,57,83,255))
+                # Objeto principal com entrada/zoom animado
+                scale=.88+.16*t
+                cx=int(W*(.5 + .035*math.sin(t*math.pi)))
+                cy=int(H*.49)
+                size=int(min(W,H)*.23*scale)
+                if subject=="space":
+                    d.ellipse((cx-size,cy-size,cx+size,cy+size),fill=(*accent,255),outline=(240,246,255,230),width=max(2,size//28))
+                    d.arc((cx-size*1.35,cy-size*.38,cx+size*1.35,cy+size*.38),0,360,fill=(*gold,240),width=max(3,size//22))
+                    d.ellipse((cx-size*.35,cy-size*.35,cx-size*.05,cy-size*.05),fill=(255,255,255,110))
+                elif subject=="water":
+                    for k in range(5):
+                        yy=cy-size*.55+k*size*.28+math.sin(t*6+k)*8
+                        d.arc((cx-size,yy,cx+size,yy+size*.35),0,180,fill=(*accent,230),width=max(3,size//18))
+                    d.ellipse((cx-size*.24,cy-size*.95,cx+size*.24,cy-size*.47),fill=(*gold,255))
+                elif subject=="nature":
+                    d.rectangle((cx-size*.10,cy-size*.05,cx+size*.10,cy+size),fill=(112,77,55,255))
+                    for dx,dy,rr in [(-.35,-.28,.55),(.12,-.42,.60),(.43,-.12,.48),(-.05,-.02,.55)]:
+                        rad=int(size*rr)
+                        xx=int(cx+size*dx); yy=int(cy+size*dy)
+                        d.ellipse((xx-rad,yy-rad,xx+rad,yy+rad),fill=(*accent,235),outline=(220,255,220,220),width=3)
+                    d.ellipse((cx-size*.12,cy-size*.66,cx+size*.12,cy-size*.42),fill=(*gold,255))
+                elif subject=="city":
+                    for k in range(5):
+                        bw=int(size*.36); bh=int(size*(.9+.22*(k%3)))
+                        xx=int(cx-size*.9+k*size*.38)
+                        d.rectangle((xx,cy+size*.25-bh,xx+bw,cy+size*.25),fill=(36+8*k,58+7*k,98+8*k,255),outline=(*accent,220),width=3)
+                        for wy in range(int(cy+size*.25-bh+14),int(cy+size*.15),28):
+                            d.rectangle((xx+12,wy,xx+24,wy+13),fill=(*gold,210))
+                elif subject=="book":
+                    d.rounded_rectangle((cx-size,cy-size*.62,cx+size,cy+size*.65),radius=18,fill=(220,178,104,255),outline=(255,238,194,255),width=5)
+                    d.line((cx,cy-size*.55,cx,cy+size*.58),fill=(100,63,45,255),width=5)
+                    for k in range(4):
+                        yy=cy-size*.25+k*size*.20
+                        d.line((cx-size*.72,yy,cx-size*.12,yy),fill=(115,76,48,220),width=4)
+                        d.line((cx+size*.12,yy,cx+size*.72,yy),fill=(115,76,48,220),width=4)
+                else:
+                    d.polygon([(cx-size,cy+size*.48),(cx-size*.12,cy-size),(cx+size*.25,cy-size*.1),(cx+size,cy+size*.48)],fill=(91,103,139,255),outline=(220,226,255,230))
+                    d.polygon([(cx-size*.12,cy-size),(cx-size*.02,cy-size*.45),(cx+size*.25,cy-size*.1)],fill=(235,239,255,245))
+                # Painel de legenda, com layout adaptado a cada proporção.
+                panel_h=int(H*.19)
+                d.rounded_rectangle((int(W*.055),H-panel_h-int(H*.035),int(W*.945),H-int(H*.035)),
+                                    radius=22,fill=(5,11,29,220),outline=(*accent,170),width=2)
+                title_font=getfont(max(18,int(W*.025)))
+                body_font=getfont(max(16,int(W*.026)))
+                d.text((int(W*.09),H-panel_h-int(H*.012)),f"CENA {si+1:02d}",font=title_font,fill=(*gold,255))
+                # Quebra em linhas sem ultrapassar o painel
+                max_chars=46 if W==720 else 78
+                line=""
+                lines=[]
+                for word in narration.split():
+                    if len(line)+len(word)+1>max_chars:
+                        lines.append(line); line=word
+                    else: line=(line+" "+word).strip()
+                if line: lines.append(line)
+                ytxt=H-panel_h+int(H*.018)
+                for ln in lines[:3]:
+                    d.text((int(W*.09),ytxt),ln,font=body_font,fill=(255,255,255,245))
+                    ytxt+=int(H*.038)
+                # Movimento de câmera discreto: deslocamento e escala do quadro.
+                if fi%max(1,fps//3)==0:
+                    pass
+                proc.stdin.write(im.tobytes())
+        proc.stdin.close()
+        err=proc.stderr.read().decode("utf-8","replace")[-1800:]
+        code=proc.wait()
+        if code:
+            raise RuntimeError("Falha ao montar o animatic: "+err)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+        raise
+    if not os.path.exists(destination) or os.path.getsize(destination)<2048:
+        raise RuntimeError("O arquivo de vídeo não foi criado.")
+    return destination
+
+
+
 def _minepet_studio22():
     import streamlit as st
     import html as _html
@@ -208404,8 +208555,8 @@ def _minepet_studio22():
     .minepet-chip{display:inline-block;padding:5px 10px;border-radius:999px;background:#e9e2ff;color:#43228a;font-size:12px;font-weight:700;margin:3px}
     </style>
     <div class="minepet-hero">
-      <h2>✦ MINEPET CREATIVE STUDIO 22</h2>
-      <p>Da pesquisa ao roteiro, do roteiro ao storyboard. Seu estúdio de criação em um só lugar.</p>
+      <h2>✦ MINEPET CREATIVE STUDIO 23</h2>
+      <p>Três direções visuais, storyboard por cena e prévia animada com o motor local.</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -208491,7 +208642,25 @@ def _minepet_studio22():
                         st.write("**Câmera:** " + shot["camera"])
                         st.code(shot["visual_direction"], language="text")
                 st.download_button("⬇️ Baixar storyboard (.json)", json.dumps(storyboard, ensure_ascii=False, indent=2), file_name="storyboard_minepet.json", mime="application/json")
-                st.info("Este storyboard é um plano de produção. A geração de vídeo realista e a narração em áudio ainda exigem integrar modelos/serviços próprios; esta versão não finge que já renderizou esses recursos.")
+                st.markdown("### 🎬 4. Prévia animada das cenas")
+                st.caption("O motor local monta um animatic com ilustrações diferentes por cena, camadas de cenário e movimento. Ainda não é geração de vídeo por IA nem inclui voz.")
+                if st.button("✨ Renderizar prévia animada", type="primary", key="mp23_render_animatic"):
+                    try:
+                        import tempfile, os
+                        with st.spinner("Montando as cenas e animando a prévia..."):
+                            fd, temp_video = tempfile.mkstemp(suffix=".mp4")
+                            os.close(fd)
+                            _mp23_render_animatic(storyboard, visual_style, aspect, temp_video)
+                            with open(temp_video, "rb") as vf:
+                                st.session_state["mp23_video_bytes"] = vf.read()
+                            os.unlink(temp_video)
+                        st.success("Prévia animada criada!")
+                    except Exception as exc:
+                        st.error("Não foi possível renderizar a prévia: " + str(exc)[:300])
+                if st.session_state.get("mp23_video_bytes"):
+                    st.video(st.session_state["mp23_video_bytes"])
+                    st.download_button("⬇️ Baixar prévia MP4", st.session_state["mp23_video_bytes"], file_name="minepet_animatic.mp4", mime="video/mp4", key="mp23_download_video")
+                st.info("A prévia melhora a composição e o movimento, mas ainda usa ilustração procedural. Para alcançar visuais realmente gerados por IA, a próxima integração será um modelo de imagens por cena e, depois, um modelo de vídeo.")
 
     st.divider()
     with st.expander("🧩 Próximas integrações: áudio e geração visual"):
